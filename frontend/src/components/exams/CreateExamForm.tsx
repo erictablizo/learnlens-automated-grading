@@ -273,7 +273,7 @@ export default function CreateExamForm() {
           className="form-input"
           value={description}
           onChange={e => { setDescription(e.target.value); setDescError(null); }}
-          placeholder="e.g. Midterm for BSCS3A"
+          placeholder="e.g. Midterm for Mathematics in the Modern World"
           aria-required="true"
           aria-invalid={!!descError}
           disabled={saving}
@@ -326,7 +326,7 @@ export default function CreateExamForm() {
           className="form-input"
           value={schedule}
           onChange={e => { setSchedule(e.target.value); setScheduleError(null); }}
-          placeholder="e.g. BSCS3A"
+          placeholder="e.g. BSCS1A"
           aria-required="true"
           aria-invalid={!!scheduleError}
           disabled={saving}

@@ -134,7 +134,7 @@ is("no Schedule label survives",
    !(await page.textContent(".create-exam-form"))?.includes("Schedule"),
    "a Schedule label or caption is still rendered");
 eq("the example is a section, not a timetable",
-   await page.getAttribute("#exam-section", "placeholder"), "e.g. BSCS3A");
+   await page.getAttribute("#exam-section", "placeholder"), "e.g. BSCS1A");
 
 is("the CAPITAL LETTERS box is gone",
    !(await page.textContent(".create-exam-form"))?.includes("CAPITAL LETTERS"),

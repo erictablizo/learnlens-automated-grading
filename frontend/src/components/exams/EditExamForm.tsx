@@ -536,7 +536,7 @@ export default function EditExamForm({ examId }: Props) {
           className="form-input"
           value={schedule}
           onChange={e => { setSchedule(e.target.value); setScheduleError(null); }}
-          placeholder="e.g. BSCS3A"
+          placeholder="e.g. BSCS1A"
           aria-required="true"
           aria-invalid={!!scheduleError}
           disabled={saving}
