@@ -9,6 +9,12 @@ import { useRouter } from "next/navigation";
 import Navbar from "@/components/ui/Navbar";
 import Button from "@/components/ui/Button";
 import ClassListPickerModal from "@/components/students/ClassListPickerModal";
+// NEW 2026-11-29 — Ms. Melanie, page 24 requirement 2: Edit and Delete on
+// a list that already exists. listLabel comes with them so the heading and
+// the delete confirmation name the list with the same sentence.
+import {
+  ClassListEditModal, ClassListDeleteModal, listLabel,
+} from "@/components/students/ClassListEditModal";
 import { classListService } from "@/services/classListService";
 import { studentService } from "@/services/studentService";
 import type { ClassList } from "@/types/classList";
@@ -58,6 +64,14 @@ export default function ClassListsPage() {
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  /* NEW 2026-11-29 — page 24 requirement 2. One busy flag and one error
+     slot for both dialogs: only one can be open at a time, and a second
+     pair would be two things to remember to clear. */
+  const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const seq = useRef(0);
 
@@ -240,6 +254,34 @@ export default function ClassListsPage() {
     }
   };
 
+  /* NEW 2026-11-29 — page 24 requirement 2, Edit.
+   *
+   * `setActive(row)` as well as updating `lists`: the heading, the delete
+   * confirmation and the picker all read the subject and section, and
+   * leaving `active` on the old values would rename the dropdown while the
+   * page above it still said the old name. */
+  const handleEditSave = async (subject: string, schedule: string) => {
+    if (!active) return;
+    const token = getToken();
+    if (!token) return;
+    setActionBusy(true); setActionError(null);
+    try {
+      const row = await classListService.update(
+        active.class_list_id, { subject, schedule }, token);
+      setLists(prev => prev.map(l =>
+        l.class_list_id === row.class_list_id ? row : l));
+      setActive(row);
+      setEditing(false);
+      setNotice(`Renamed to ${row.subject} / ${row.schedule}.`);
+    } catch (e: unknown) {
+      // 409 when the new values collide with ANOTHER of their lists. The
+      // server's sentence names the one it clashed with, so it is shown as
+      // it came rather than replaced with a generic failure.
+      setActionError(e instanceof Error ? e.message
+        : "Could not save those changes.");
+    } finally { setActionBusy(false); }
+  };
+
   /* CHANGED 2026-11-23 — Ms. Melanie, page 18 requirement 5: the heading
    * reads Section, not Schedule. `active.schedule` is still the field it
    * reads from — see the note in ClassListPickerModal.tsx.
@@ -250,18 +292,40 @@ export default function ClassListsPage() {
    * THS - 1:30pm to 3:30pm" until someone edits the list. Renaming a column
    * does not rewrite what is in it. Ms. Melanie may want those rows retyped
    * before the defence; that is a decision, not a migration. */
-  const title = active
-    ? `List of Students under ${active.subject} / ${active.schedule}`
-    : "List of Students";
+  const title = active ? listLabel(active) : "List of Students";
 
   return (
     <div className="dashboard-layout">
       <Navbar />
       <main className="main-content">
-        <h1 style={{ fontFamily: "var(--font-heading)", fontSize: "1.5rem",
-                     fontWeight: 700, color: "var(--navy)", marginBottom: "0.25rem" }}>
-          {title}
-        </h1>
+        {/* NEW 2026-11-29 — page 24 requirement 2. Top right of the
+            heading, which is where she circled them: Edit in red, Delete in
+            blue. Only once a list is open, because there is nothing to edit
+            or delete until one is. The same size and variant as Data
+            Analytics' own header actions. */}
+        <div style={{ display: "flex", justifyContent: "space-between",
+                      alignItems: "flex-start", gap: "1rem" }}>
+          <h1 style={{ fontFamily: "var(--font-heading)", fontSize: "1.5rem",
+                       fontWeight: 700, color: "var(--navy)", marginBottom: "0.25rem" }}>
+            {title}
+          </h1>
+          {active && (
+            <div style={{ display: "flex", gap: "0.5rem", flexShrink: 0 }}>
+              <Button variant="secondary"
+                      onClick={() => { setEditing(true); setActionError(null); }}
+                      style={{ width: "auto", fontSize: "0.82rem",
+                               padding: "0.4rem 0.9rem" }}>
+                Edit
+              </Button>
+              <Button variant="secondary"
+                      onClick={() => { setDeleting(true); setActionError(null); }}
+                      style={{ width: "auto", fontSize: "0.82rem",
+                               padding: "0.4rem 0.9rem", color: "#b42318" }}>
+                Delete
+              </Button>
+            </div>
+          )}
+        </div>
         <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginBottom: "1.25rem" }}>
           The student number is what links a test paper to a student — write it
           on the paper and name the photo after it.
@@ -435,6 +499,26 @@ export default function ClassListsPage() {
             </Button>
           )}
         </div>
+
+        {active && editing && (
+          <ClassListEditModal
+            list={active}
+            busy={actionBusy}
+            error={actionError}
+            onSave={handleEditSave}
+            onCancel={() => { setEditing(false); setActionError(null); }}
+          />
+        )}
+
+        {active && deleting && (
+          <ClassListDeleteModal
+            list={active}
+            busy={actionBusy}
+            error={actionError}
+            onConfirm={handleDelete}
+            onCancel={() => { setDeleting(false); setActionError(null); }}
+          />
+        )}
 
         {active === null && (
           <ClassListPickerModal

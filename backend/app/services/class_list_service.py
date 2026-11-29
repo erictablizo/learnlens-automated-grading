@@ -123,6 +123,58 @@ async def create(db: AsyncSession, owner_id: int,
     return row
 
 
+async def update(db: AsyncSession, owner_id: int, class_list_id: int,
+                 subject: str, schedule: str) -> Optional[ClassList]:
+    """Rename a list's subject and section. NEW 2026-11-29.
+
+        Ms. Melanie, Recommendations page 24 requirement 2:
+        "It will allow you to override the OLD Values with NEW Values. Then
+         if you click the SAVE button. The new values will be SAVED."
+
+    None when there is no such list for this teacher - the 404 shape every
+    other handler here uses. Raises DuplicateClassList, or ValueError from
+    the field rules, exactly as create() does.
+
+    THE ONE THING THAT MAKES THIS DIFFERENT FROM create(), and it is the
+    whole reason this is not four lines: the duplicate check MUST EXCLUDE
+    THE ROW BEING EDITED.
+
+    ux_class_lists_owner_subject_schedule is unique over
+    (created_by, lower(trim(subject)), lower(trim(schedule))), and this row
+    already occupies its own place in that index. A check written the way
+    create()'s is would find THIS list, call it a duplicate, and refuse -
+    so a teacher who opened Edit, changed nothing and pressed SAVE would be
+    told they already have a list for that subject and section. Which they
+    do. It is this one.
+
+    Her worked example is exactly that case: Edit on
+    "Computer Fundamentals / MWF 1:30 pm to 3:30 pm", both boxes left as
+    they are, SAVE. measure/2026-11-29_class_list_update.py runs it.
+
+    CHANGING ONLY THE CAPITALISATION is allowed for the same reason and by
+    the same line. "english101" -> "English101" is one row in the index, so
+    `existing` is this row, the exclusion lets it through, and the teacher's
+    spelling is stored. That mirrors the rule admin_user_service.update_user
+    applies to an email, and its comment records why.
+    """
+    row = await get(db, owner_id, class_list_id)
+    if not row:
+        return None
+
+    subj = check_subject(subject)
+    sched = check_schedule(schedule)
+
+    existing = await find(db, owner_id, subj, sched)
+    if existing is not None and existing.class_list_id != class_list_id:
+        raise DuplicateClassList(existing)
+
+    row.subject = subj
+    row.schedule = sched
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
 async def students_in(db: AsyncSession, class_list_id: int,
                       query: Optional[str] = None) -> list[Student]:
     """The students on one list, by surname then given name.

@@ -183,6 +183,54 @@ async def remove_student_from_list(
     )
 
 
+@router.put("/{class_list_id}", response_model=ClassListResponse)
+async def update_class_list(
+    class_list_id: int,
+    data: ClassListCreate,
+    uid: int = Depends(_uid),
+    db: AsyncSession = Depends(get_db),
+):
+    """Rename a list's subject and section. NEW 2026-11-29.
+
+        Ms. Melanie, Recommendations page 24 requirement 2: "a New Window
+        will pop-up to edit the info of Subject and Section Name."
+
+    PUT, NOT PATCH. Both fields are always sent - the dialog shows both and
+    SAVE submits both - and `api.put` already exists in lib/api.ts, used by
+    examService and adminUserService. A PATCH would need a new verb on the
+    client and a partial schema here to express a thing the screen cannot do.
+
+    ClassListCreate IS THE BODY, reused rather than copied. Create and Edit
+    accept exactly the same two fields under exactly the same rules, and a
+    second schema would be a second place for check_subject and
+    check_schedule to drift apart from.
+
+    409, not 422, when the new values collide with another of this teacher's
+    lists - the same call create() makes, for the same reason its docstring
+    gives: the request is well formed, it is the teacher's existing lists
+    that refuse it.
+    """
+    try:
+        row = await class_list_service.update(
+            db, uid, class_list_id,
+            subject=data.subject, schedule=data.schedule)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except class_list_service.DuplicateClassList as dup:
+        raise HTTPException(status_code=409, detail=dup.message)
+    if row is None:
+        raise HTTPException(status_code=404, detail="List not found")
+
+    # The count comes back with it so the picker's dropdown does not have to
+    # re-read every list to refresh one label.
+    counts = await class_list_service.counts(db, [class_list_id])
+    return ClassListResponse(
+        class_list_id=row.class_list_id, subject=row.subject,
+        schedule=row.schedule, created_at=row.created_at,
+        student_count=counts.get(class_list_id, 0),
+    )
+
+
 @router.delete("/{class_list_id}", response_model=ClassListMemberResponse)
 async def delete_class_list(
     class_list_id: int,

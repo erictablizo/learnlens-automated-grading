@@ -48,6 +48,21 @@ export const classListService = {
     api.delete<ClassListMemberResult>(
       `/class-lists/${classListId}/students/${studentId}`, token),
 
+  /**
+   * Rename a list's subject and section. NEW 2026-11-29 — Ms. Melanie,
+   * page 24 requirement 2.
+   *
+   * PUT, not PATCH: the dialog shows both fields and SAVE submits both,
+   * and `api.put` already exists — examService and adminUserService use it.
+   *
+   * 409 when the new pair collides with ANOTHER of this teacher's lists.
+   * Saving a list over its OWN values is not a collision and succeeds —
+   * the service excludes the row being edited from that check, which is
+   * the case Ms. Melanie's own example walks through.
+   */
+  update: (classListId: number, body: ClassListPayload, token: string) =>
+    api.put<ClassList>(`/class-lists/${classListId}`, body, token),
+
   /** Remove a whole list. Its members stay on the school roster. */
   remove: (classListId: number, token: string) =>
     api.delete<ClassListMemberResult>(`/class-lists/${classListId}`, token),
