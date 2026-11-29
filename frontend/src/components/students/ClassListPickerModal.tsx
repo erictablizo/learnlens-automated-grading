@@ -210,6 +210,10 @@ export default function ClassListPickerModal({
           }
         }}
       >
+        {/* CHANGED 2026-11-29 — Ms. Melanie, page 24 requirement 1: the
+            example is "English 101", with the space. The quote in this
+            file's header is her page-7 wording and is left as she wrote
+            it; page 24 supersedes the example, not the quote. */}
         <label className="form-label" htmlFor="cl-subject">Subject Name</label>
         <input
           ref={subjectRef}
@@ -217,7 +221,7 @@ export default function ClassListPickerModal({
           className="form-input"
           value={subject}
           disabled={mode !== "new"}
-          placeholder="English101"
+          placeholder="English 101"
           onChange={e => { setSubject(e.target.value); setLocal(null); }}
         />
         {/* CHANGED 2026-11-23 — Ms. Melanie, page 18 requirement 4, her
@@ -253,12 +257,17 @@ export default function ClassListPickerModal({
                style={{ marginTop: "0.6rem" }}>
           Section
         </label>
+        {/* CHANGED 2026-11-29 — Ms. Melanie, page 24 requirement 1:
+            "BSCS1B", no space. Her page 24 examples write a section code
+            closed up and a subject spaced out, and the two placeholders
+            now match that. checkSection accepts both spellings, so this
+            changes what is SUGGESTED and nothing about what is allowed. */}
         <input
           id="cl-section"
           className="form-input"
           value={schedule}
           disabled={mode !== "new"}
-          placeholder="BSCS 1B"
+          placeholder="BSCS1B"
           onChange={e => { setSchedule(e.target.value); setLocal(null); }}
         />
         <p style={{ fontSize: "0.72rem", color: "var(--text-muted)",

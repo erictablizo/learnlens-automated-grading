@@ -259,7 +259,7 @@ export default function CreateExamForm() {
           autoFocus
           value={examName}
           onChange={e => { setExamName(e.target.value); setNameError(null); }}
-          placeholder="e.g. Long Exam 1"
+          placeholder="e.g. Midterm 1"
           aria-required="true"
           aria-invalid={!!nameError}
           disabled={saving}
@@ -273,7 +273,7 @@ export default function CreateExamForm() {
           className="form-input"
           value={description}
           onChange={e => { setDescription(e.target.value); setDescError(null); }}
-          placeholder="e.g. Midterm for BSCS 3A"
+          placeholder="e.g. Midterm for BSCS3A"
           aria-required="true"
           aria-invalid={!!descError}
           disabled={saving}
@@ -326,7 +326,7 @@ export default function CreateExamForm() {
           className="form-input"
           value={schedule}
           onChange={e => { setSchedule(e.target.value); setScheduleError(null); }}
-          placeholder="e.g. BSCS 3A"
+          placeholder="e.g. BSCS3A"
           aria-required="true"
           aria-invalid={!!scheduleError}
           disabled={saving}
