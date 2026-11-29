@@ -282,6 +282,33 @@ export default function ClassListsPage() {
     } finally { setActionBusy(false); }
   };
 
+  /* NEW 2026-11-29 — page 24 requirement 2, Delete.
+   *
+   * Afterwards `active` is null, which is what puts the picker back up -
+   * the same state "Change subject / section" leaves the page in. The URL
+   * parameter goes with it, because a refresh must not try to restore a
+   * list that is no longer there. */
+  const handleDelete = async () => {
+    if (!active) return;
+    const token = getToken();
+    if (!token) return;
+    setActionBusy(true); setActionError(null);
+    try {
+      const r = await classListService.remove(active.class_list_id, token);
+      const gone = active.class_list_id;
+      setLists(prev => prev.filter(l => l.class_list_id !== gone));
+      setDeleting(false);
+      setActive(null);
+      setMembers([]);
+      setQuery("");
+      setNotice(r.message);
+      router.replace("/class-lists");
+    } catch (e: unknown) {
+      setActionError(e instanceof Error ? e.message
+        : "Could not delete that list.");
+    } finally { setActionBusy(false); }
+  };
+
   /* CHANGED 2026-11-23 — Ms. Melanie, page 18 requirement 5: the heading
    * reads Section, not Schedule. `active.schedule` is still the field it
    * reads from — see the note in ClassListPickerModal.tsx.
