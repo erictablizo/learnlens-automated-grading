@@ -58,6 +58,16 @@ import { itemExtremes, itemModeLines } from "@/lib/itemExtremes";
 // twinned by backend/app/ml/majority_wrong.py and the two are held together
 // by measure/2026-11-27_majority_twins.mjs.
 import { majorityWrong, wrongPercent } from "@/lib/majorityWrong";
+// NEW 2026-11-30 - Ms. Melanie, Recommendations page 26 requirement 1.
+// The set difference, and the Subject/Section match it rests on, live in the
+// lib so they can be measured without a browser:
+// measure/2026-11-30_missed_exam.mjs, proven able to fail by
+// measure/2026-11-30_missed_mutations.py.
+import { classListService } from "@/services/classListService";
+import type { Student } from "@/types/student";
+import {
+  findClassList, missedExam, unlisted, byRosterName, missedLabel,
+} from "@/lib/missedExam";
 
 /** NEW 2026-11-24 — "6 checked paper(s)" on a screen Ms. Melanie asked to
  *  make user-friendly (requirement 1). Local to this page because all
@@ -166,6 +176,147 @@ function CategoryBlock({ cat, outOf }: { cat: Category; outOf: number }) {
   );
 }
 
+/* NEW 2026-11-30 - Ms. Melanie, Recommendations page 26 requirement 1.
+ *
+ * FOUR STATES, and three of them are not "nobody missed it":
+ *
+ *   loading   the class lists are still arriving
+ *   none      no class list matches this exam's Subject / Section
+ *   error     the class-list endpoint could not be read
+ *   ready     the list, which may legitimately be empty
+ *
+ * "0 students who missed the exam" is printed for `ready` ONLY. On an exam
+ * whose Subject and Section match no list the number of absentees is
+ * UNKNOWN, not zero, and printing zero there would be a false statement
+ * about a real class. The same distinction the Summary Report draws between
+ * a score of 0 and a score that is not in yet.
+ */
+type RosterState =
+  | { kind: "loading" }
+  | { kind: "none" }
+  | { kind: "error" }
+  | { kind: "ready"; students: Student[] };
+
+/* Her table: #, Last Name, First Name, Score - with the Score column present
+ * and EMPTY. "for the score (just leave it blank)". Present rather than
+ * dropped because she drew four headings, and because a four-column table
+ * that lines up with the four above it reads as the same kind of thing.
+ *
+ * `missedLabel` is used for the accessible names rather than the visible
+ * text: the big number and the words beside it are laid out exactly like
+ * CategoryBlock's, so a screen reader gets her sentence whole - "2 students
+ * who missed the exam" - while the eye gets the same shape as the four
+ * tables above. */
+function MissedBlock({ state, missed, extra, subject, section }: {
+  state:   RosterState;
+  missed:  Student[];
+  extra:   number;
+  subject: string | null;
+  section: string | null;
+}) {
+  const frame = {
+    border: "1px solid var(--border)", borderRadius: "var(--radius-sm)",
+    background: "var(--surface)", padding: "0.9rem 1rem", marginBottom: "0.9rem",
+  } as const;
+
+  if (state.kind === "loading") {
+    return (
+      <section aria-label="students who missed the exam" style={frame}>
+        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: 0 }}>
+          <span className="spinner spinner-dark" style={{ marginRight: "0.5rem" }} />
+          Checking your list of students for {section || "this section"}...
+        </p>
+      </section>
+    );
+  }
+
+  if (state.kind !== "ready") {
+    /* NOT a count, and NOT a second error banner either. The four tables
+       above are correct and on the screen; this section is the only thing
+       that could not be worked out, so it is the only thing that says so. */
+    return (
+      <section aria-label="students who missed the exam" style={frame}>
+        <div style={{ fontWeight: 600, color: "var(--navy)", marginBottom: "0.3rem" }}>
+          Students who missed the exam
+        </div>
+        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: 0, lineHeight: 1.6 }}>
+          {state.kind === "error" ? (
+            "Your lists of students could not be read just now, so this cannot be worked out. Everything above is unaffected."
+          ) : (
+            <>
+              No list of students matches this exam&rsquo;s Subject{" "}
+              <strong style={{ color: "var(--navy)" }}>{subject || "(none)"}</strong> and Section{" "}
+              <strong style={{ color: "var(--navy)" }}>{section || "(none)"}</strong>, so there is
+              no roster to compare the uploaded papers against. Add that list under{" "}
+              <strong style={{ color: "var(--navy)" }}>List of Students</strong>, or check that the
+              exam&rsquo;s subject and section are spelled the way they are on the list, and this
+              section fills in by itself.
+            </>
+          )}
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-label={missedLabel(missed.length)} style={frame}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: "0.6rem", marginBottom: "0.5rem" }}>
+        <span style={{ fontSize: "1.5rem", fontWeight: 700, color: "var(--navy)", lineHeight: 1 }}>
+          {missed.length}
+        </span>
+        <span style={{ fontWeight: 600, color: "var(--navy)" }}>
+          {missed.length === 1 ? "student who missed the exam" : "students who missed the exam"}
+        </span>
+        <span style={{ fontSize: "0.74rem", color: "var(--text-muted)" }}>
+          {state.students.length} on the list for {subject || "(no subject)"} /{" "}
+          {section || "(no section)"}
+          {/* The number that explains a screen where 30 - 28 does not equal
+              the names listed: a paper graded for somebody who is not on
+              this list. A note, not an error - grading a transferee before
+              adding her to the roster is a legitimate thing to do. */}
+          {extra > 0 && (
+            <>, and {extra} uploaded {extra === 1 ? "paper belongs" : "papers belong"} to
+              nobody on it</>
+          )}
+        </span>
+      </div>
+
+      {missed.length === 0 ? (
+        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", margin: 0 }}>
+          None. Every student on this list has a paper in this exam.
+        </p>
+      ) : (
+        <div className="table-wrapper">
+          <table aria-label={`Students - ${missedLabel(missed.length)}`}>
+            <thead>
+              <tr>
+                <th style={{ width: 36 }}>#</th>
+                <th>Last Name</th>
+                <th>First Name</th>
+                <th style={{ width: 100 }}>Score</th>
+              </tr>
+            </thead>
+            <tbody>
+              {missed.map((s, i) => (
+                <tr key={s.student_id}>
+                  <td style={{ color: "var(--text-muted)", fontSize: "0.8rem" }}>{i + 1}</td>
+                  <td style={{ color: "var(--navy)", fontWeight: 500 }}>{s.last_name || "-"}</td>
+                  <td style={{ color: "var(--navy)", fontWeight: 500 }}>{s.first_name || "-"}</td>
+                  {/* "for the score (just leave it blank)" - BLANK, not 0. A
+                      zero here would be indistinguishable from the zeros in
+                      the "scored zero" table directly above, and these
+                      students did not score zero: they did not sit it. */}
+                  <td />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function DataAnalyticsPage() {
   const router = useRouter();
 
@@ -192,6 +343,11 @@ export default function DataAnalyticsPage() {
    * reason, and the same note, as the Student Record page on 22 November. */
   const [deepLinked, setDeepLinked] = useState<number | null>(null);
   const [pending,    setPending]    = useState<number | null>(null);
+
+  /* NEW 2026-11-30 - page 26. Starts at "none", not "loading": with no exam
+     chosen there is nothing to look up, and a spinner on a screen that is
+     waiting for the teacher to pick an exam is noise. */
+  const [rosterState, setRosterState] = useState<RosterState>({ kind: "none" });
 
   useEffect(() => {
     if (!isAuthenticated()) { router.replace("/login"); return; }
@@ -256,6 +412,44 @@ export default function DataAnalyticsPage() {
     setPending(null);
     void loadAnalytics(id);
   }, [pending, loadAnalytics]);
+
+  /* NEW 2026-11-30 - page 26: the list of students this exam's Subject and
+     Section name.
+
+     A SEPARATE effect, not two more entries in loadAnalytics' Promise.all.
+     Those three requests are what this screen is for, and a class-list
+     endpoint that is slow or down must not take the four tables down with
+     it. This one fails on its own and reports it in its own section.
+
+     `alive` because the teacher can change exams in the picker while this is
+     in flight. Without it the roster of the exam she left can land after the
+     roster of the one she chose, and the absentees of one section would be
+     listed under another - which is precisely the mistake this section
+     exists to prevent. */
+  useEffect(() => {
+    if (!exam) { setRosterState({ kind: "none" }); return; }
+    const token = getToken();
+    if (!token) return;
+    let alive = true;
+    setRosterState({ kind: "loading" });
+    (async () => {
+      try {
+        const lists = await classListService.list(token);
+        const match = findClassList(lists, exam.subject, exam.schedule);
+        if (!alive) return;
+        if (!match) { setRosterState({ kind: "none" }); return; }
+        /* NO search term. classListService.get takes one, and the roster
+           screen passes whatever is in its search box; a filtered roster
+           here would drop students into "missed the exam" for no reason but
+           a word typed on another page. */
+        const detail = await classListService.get(match.class_list_id, token);
+        if (alive) setRosterState({ kind: "ready", students: detail.students });
+      } catch {
+        if (alive) setRosterState({ kind: "error" });
+      }
+    })();
+    return () => { alive = false; };
+  }, [exam]);
 
   // `totalItems` is still the ITEM COUNT, for the "Items:" figure in the
   // header. Everything that is a MARK is measured against totalPoints.
@@ -367,6 +561,47 @@ export default function DataAnalyticsPage() {
       },
     ];
   }, [final, passMark, totalPoints]);
+
+  /* NEW 2026-11-30 - page 26.
+
+     FROM `papers`, NOT FROM `final`. Her 28 is the number of exams
+     UPLOADED; `final` is the checked ones. A paper that is uploaded and not
+     yet graded was still sat, and counting only the checked ones would move
+     a student into "missed the exam" because her teacher has not reached her
+     paper yet - and move her out again an hour later.
+
+     The cast on student_id: PaperListResponse has carried it since
+     2026-11-12 (schemas/paper.py), and it is what lets a roster paper match
+     even after its name was corrected. types/paper.ts need not declare it
+     for the value to be there; the cast says so out loud instead of hiding
+     behind `any`.
+
+     The names come from lib/textField.ts, the same two functions the four
+     tables above use, so a paper whose name has not been split yet is read
+     here exactly as it is read there. */
+  const sat = useMemo(
+    () => papers.map(p => ({
+      studentId: (p as Paper & { student_id?: number | null }).student_id ?? null,
+      last:  paperLastName(p),
+      first: paperFirstName(p),
+    })),
+    [papers],
+  );
+
+  const missed = useMemo(
+    () => rosterState.kind === "ready"
+      ? missedExam(rosterState.students, sat).sort(byRosterName)
+      : [],
+    [rosterState, sat],
+  );
+
+  /* The papers that match nobody on the list - shown as a note beside the
+     count, because it is the number that explains a screen where her
+     30 - 28 does not equal the names listed. */
+  const unlistedCount = useMemo(
+    () => rosterState.kind === "ready" ? unlisted(rosterState.students, sat).length : 0,
+    [rosterState, sat],
+  );
 
   if (loading) {
     return (
@@ -597,6 +832,17 @@ export default function DataAnalyticsPage() {
             </section>
 
             {categories.map(c => <CategoryBlock key={c.key} cat={c} outOf={totalPoints} />)}
+
+            {/* "Insert it after '0 scored zero' portion." - page 26. The four
+                CategoryBlocks above end with the zero-score one, so this is
+                immediately after it. */}
+            <MissedBlock
+              state={rosterState}
+              missed={missed}
+              extra={unlistedCount}
+              subject={exam.subject ?? null}
+              section={exam.schedule ?? null}
+            />
 
             {/* "Provide also info of number that students did not get the
                 correct answer" — Doc Rubrica's last line, per item, narrowed

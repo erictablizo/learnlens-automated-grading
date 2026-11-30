@@ -29,7 +29,7 @@ from app.services.ocr_service import resolve_review
 from app.services.auth_service import get_current_user
 # CHANGED 2026-11-11: Exam is imported now. _owned_paper() below joins through
 # it, because ownership of a paper is ownership of the exam it belongs to.
-from app.models.models import TestPaper, PaperPage, PaperScore, Exam
+from app.models.models import TestPaper, PaperPage, PaperScore, Exam, Student
 from sqlalchemy import select, delete
 
 router = APIRouter(prefix="/exams/{exam_id}/papers", tags=["papers"])
@@ -97,7 +97,50 @@ async def _owned_paper(db: AsyncSession, paper_id: int, uid: int) -> TestPaper:
 
 @router.get("", response_model=List[PaperListResponse])
 async def list_papers(exam_id: int, uid: int = Depends(_uid), db: AsyncSession = Depends(get_db)):
-    return await paper_service.get_papers(db, exam_id, uid)
+    """CHANGED 2026-11-30 - Ms. Melanie, page 27 requirement 2: the papers now
+    carry their student's NUMBER, so the Summary Report can show it.
+
+    THE SAME SHAPE routes/export.py ALREADY USES, deliberately. That file
+    builds exactly this dictionary for the Excel export and its comment
+    records what went wrong the first time: an earlier version filtered
+    `Student.created_by == uid` and came back EMPTY after the global-students
+    migration, because the rows belong to the administrator. "That is the
+    Student ID Alex could not find." There is no owner filter here for that
+    reason, and adding one would reproduce the bug - the papers are already
+    scoped to this teacher's exam by get_papers, which is where the
+    authorisation belongs.
+
+    ONE QUERY for the whole list, not one per paper. A 35-student exam would
+    otherwise be 36 round trips to draw one table.
+
+    THE NUMBER IS NOT STORED ON THE PAPER. It is read through student_id at
+    request time, so a student number corrected on the roster screen is
+    corrected here too, on every paper, at once.
+
+    model_validate then model_copy, rather than re-spelling the model field
+    by field: paper_service.get_papers returns ORM rows and this file should
+    not have to know every column on them. A field added to
+    PaperListResponse tomorrow keeps working without touching this handler.
+    """
+    rows = await paper_service.get_papers(db, exam_id, uid)
+    sids = {p.student_id for p in rows
+            if getattr(p, "student_id", None) is not None}
+    if not sids:
+        # Every paper on this exam was typed in by name. Nothing to look up,
+        # and the field stays None - which the screen shows as a dash.
+        return rows
+    numbers = {sid: num for sid, num in (await db.execute(
+        select(Student.student_id, Student.student_number)
+        .where(Student.student_id.in_(sids))
+    )).all()}
+    out: List[PaperListResponse] = []
+    for p in rows:
+        model = PaperListResponse.model_validate(p)
+        if model.student_id is not None and model.student_id in numbers:
+            model = model.model_copy(
+                update={"student_number": numbers[model.student_id]})
+        out.append(model)
+    return out
 
 
 @router.post("", response_model=PaperListResponse, status_code=201)

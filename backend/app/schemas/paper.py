@@ -188,6 +188,28 @@ class PaperListResponse(BaseModel):
     # keys in the JSON. So it sits beside paper_id, where the other identifier
     # is, rather than being appended to keep a diff small.
     student_id:   Optional[int] = None
+    # NEW 2026-11-30 - Ms. Melanie, Recommendations page 27 requirement 2:
+    # "Student No." as a column on the Summary Report, before Last Name.
+    #
+    # ON THIS MODEL ONLY, not on PaperResponse, and the asymmetry is the
+    # point rather than an oversight. This is the model behind
+    # GET /exams/{id}/papers, which is what the Summary Report reads. A
+    # second declaration on PaperResponse would have to be FILLED by
+    # get_paper as well, or it would serialise null for a paper that does
+    # have a roster student - which is the exam_id type lie
+    # PAPER-SERVICE-TS-2026-11-04 found, in the other direction.
+    #
+    # types/paper.ts declares it OPTIONAL (`student_number?`) for the same
+    # reason: absent means "this endpoint does not supply it", null means
+    # "this paper has no roster student". Declaring it required with a null
+    # value, the rule that file applies to student_id, would make the second
+    # of those indistinguishable from the first.
+    #
+    # NOT a column on test_papers. The number lives on `students` and is
+    # UNIQUE there; copying it onto every paper would be a second copy that
+    # a corrected student number could not reach - the roster screen edits
+    # one row and this one would keep the old spelling for ever.
+    student_number: Optional[str] = None
     student_name: str
     # NEW 2026-11-04 — PapersTable shows "Last Name" and "First Name" as two
     # columns (her page 4), and this is the model behind that table. It is also

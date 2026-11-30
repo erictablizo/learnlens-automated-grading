@@ -60,7 +60,11 @@ try:
 except ImportError as e:
     bail(f"the real schemas/paper.py would not import ({e}).\n"
          f"  This bench measures that file and will not substitute a copy.\n"
-         f"  If pydantic is missing:  pip install pydantic")
+         f"  Run it from the folder that holds "
+         f"apply_2026-11-30_page27_req2.py, so that\n"
+         f"  backend/app/schemas/_text.py is importable beside it.\n"
+         f"  If the module it names is pydantic:  pip install pydantic\n"
+         f"  If it names something else, send me that line.")
 
 passed = 0
 failed = []

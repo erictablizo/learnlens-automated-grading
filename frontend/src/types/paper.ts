@@ -29,6 +29,12 @@ export interface PaperScore {
 }
 
 export interface Paper {
+  /* NEW 2026-11-30 - Ms. Melanie, page 27 requirement 2. OPTIONAL with a `?`,
+     not required-and-nullable like student_id: the list endpoint supplies it
+     and the single-paper endpoint does not, so ABSENT means "not supplied by
+     this endpoint" and null means "this paper has no roster student". The
+     rule in schemas/paper.py's comment, from this side. */
+  student_number?: string | null;
   paper_id:     number;
   exam_id:      number;
   // NEW 2026-11-12 — the roster link (Alex & Bancud page 2 item 4).

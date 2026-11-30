@@ -362,6 +362,7 @@ export default function SummaryReportPage() {
                 <thead>
                   <tr>
                     <th style={{ width: 40 }}>#</th>
+                    <th style={{ width: 120 }}>Student No.</th>
                     <th>Last Name</th>
                     <th>First Name</th>
                     <th style={{ width: 110 }}>Score</th>
@@ -370,13 +371,23 @@ export default function SummaryReportPage() {
                 <tbody>
                   {sorted.length === 0 ? (
                     <tr>
-                      <td colSpan={4} style={{ textAlign: "center", color: "var(--text-muted)", padding: "2rem" }}>
+                      <td colSpan={5} style={{ textAlign: "center", color: "var(--text-muted)", padding: "2rem" }}>
                         No test papers have been added to this exam yet.
                       </td>
                     </tr>
                   ) : sorted.map((p, idx) => (
                     <tr key={p.paper_id}>
                       <td style={{ color: "var(--text-muted)", fontSize: "0.82rem" }}>{idx + 1}</td>
+                      {/* NEW 2026-11-30 - page 27 requirement 2.
+                          A DASH, not blank, for a paper that was typed in
+                          by name: there genuinely is no number for it, and
+                          an empty cell reads as a number that failed to
+                          load. The same choice the rest of this table
+                          makes for an unsplit name. */}
+                      <td style={{ color: "var(--text-muted)",
+                                   fontSize: "0.82rem", fontFamily: "var(--font-mono, monospace)" }}>
+                        {p.student_number || "\u2014"}
+                      </td>
                       <td style={{ color: "var(--navy)", fontWeight: 500 }}>{paperLastName(p) || "—"}</td>
                       <td style={{ color: "var(--navy)", fontWeight: 500 }}>{paperFirstName(p) || "—"}</td>
                       <td>

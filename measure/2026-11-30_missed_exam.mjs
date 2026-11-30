@@ -23,9 +23,17 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+/* FIXED 2026-11-30, rev b. This was `new URL(import.meta.url).pathname`,
+   which on Windows is "/C:/Users/Eric/..." - a path that still carries a
+   leading slash. path.resolve() then prefixes the current drive and the
+   bench went looking in C:\C:\Users\Eric\..., reported the module it had
+   just been handed as missing, and exited 2. It also leaves %20 in place of
+   a space, so a folder with one in its name would fail the same way.
+   fileURLToPath is the conversion that knows about both. */
+const SELF = fileURLToPath(import.meta.url);
+const HERE = path.dirname(SELF);
 const ROOT = path.resolve(HERE, "..");
 const LIB  = path.join(ROOT, "frontend/src/lib/missedExam.ts");
 
@@ -48,7 +56,7 @@ async function load() {
   }
   const r = spawnSync(
     process.execPath,
-    ["--experimental-strip-types", "--no-warnings", new URL(import.meta.url).pathname],
+    ["--experimental-strip-types", "--no-warnings", SELF],
     { stdio: "inherit", env: { ...process.env, MISSED_BENCH_STRIPPED: "1" } },
   );
   if (r.status === 0 || r.status === 1 || r.status === 2) process.exit(r.status);
