@@ -57,6 +57,15 @@ export default function ClassListsPage() {
   const [membersLoading, setMembersLoading] = useState(false);
   const [query, setQuery] = useState("");
 
+  /* NEW 2026-11-30 — Ms. Melanie, Recommendations page 27 requirement 1:
+     "Total Number of Students: <Total Number>".
+
+     NOT members.length. That array is whatever the SEARCH BOX left behind -
+     type three letters and it drops to two - and a total that falls as you
+     type is not a total. This is fetched unfiltered, once per list, and
+     refreshed after an add or a remove. */
+  const [total, setTotal] = useState<number | null>(null);
+
   const [number, setNumber] = useState("");
   const [found, setFound] = useState<Student | null>(null);
   const [lookupMsg, setLookupMsg] = useState<string | null>(null);
@@ -122,6 +131,27 @@ export default function ClassListsPage() {
       .finally(() => { if (alive) setListsLoading(false); });
     return () => { alive = false; };
   }, [router]);
+
+  /* The unfiltered count. A second small request rather than reusing
+     loadMembers' result, because that one carries the query - and a count
+     derived from a filtered list is the bug this exists to avoid. */
+  const loadTotal = useCallback(async (listId: number) => {
+    const token = getToken();
+    if (!token) return;
+    try {
+      const detail = await classListService.get(listId, token);
+      setTotal(detail.students.length);
+    } catch {
+      // The roster below reports its own failure; a missing total must not
+      // put a second error banner on the screen for one cause.
+      setTotal(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!active) { setTotal(null); return; }
+    void loadTotal(active.class_list_id);
+  }, [active, loadTotal]);
 
   const loadMembers = useCallback(async (listId: number, q: string) => {
     const token = getToken();
@@ -234,6 +264,7 @@ export default function ClassListsPage() {
       setNotice(r.message);
       setNumber(""); setFound(null); setLookupMsg(null);
       await loadMembers(active.class_list_id, query);
+      void loadTotal(active.class_list_id);          // NEW 2026-11-30
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Could not add that student.");
     } finally { setAdding(false); }
@@ -249,6 +280,7 @@ export default function ClassListsPage() {
         active.class_list_id, s.student_id, token);
       setNotice(r.message);
       await loadMembers(active.class_list_id, query);
+      void loadTotal(active.class_list_id);          // NEW 2026-11-30
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Could not remove that student.");
     }
@@ -371,6 +403,14 @@ export default function ClassListsPage() {
 
         {active && (
           <>
+            {/* NEW 2026-11-30 — page 27 requirement 1, where the red
+                arrow points: above "Add a student", below the subtitle. */}
+            <p style={{ fontSize: "0.9rem", color: "var(--navy)",
+                        margin: "0 0 1rem" }}>
+              Total Number of Students:{" "}
+              <strong>{total === null ? "—" : total}</strong>
+            </p>
+
             <p className="section-title">Add a student</p>
             <div ref={addRowRef}
                  /* NEW 2026-11-24 — requirement 3. Returns false on the only
