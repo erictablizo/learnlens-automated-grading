@@ -603,6 +603,33 @@ export default function DataAnalyticsPage() {
     [rosterState, sat],
   );
 
+  /* NEW 2026-12-01 - Ms. Melanie, page 28 requirement 1.
+
+     NULL, not 0, for every state but `ready`. This is the same distinction
+     the missed-exam section draws and for the same reason: a class whose
+     list cannot be found has an UNKNOWN size, and a zero printed beside the
+     words "Total Number of Students" is a statement about a real class that
+     happens to be false.
+
+     No second request. `rosterState` is already filled by the effect page 26
+     added, from the same list her yellow highlight points at. */
+  const rosterTotal: number | null =
+    rosterState.kind === "ready" ? rosterState.students.length : null;
+
+  /* Why the dash is a dash, as a tooltip. The missed-exam section below says
+     the same thing in full sentences, so this is a shortcut to the reason
+     rather than the only place it appears. */
+  const rosterNote =
+    rosterState.kind === "ready" ? ""
+      : rosterState.kind === "loading"
+        ? "Checking your list of students..."
+        : rosterState.kind === "error"
+          ? "Your lists of students could not be read just now."
+          : `No list of students matches this exam's Subject `
+            + `${exam?.subject || "(none)"} and Section `
+            + `${exam?.schedule || "(none)"}, so the size of the class is `
+            + `not known. The section below says so in full.`;
+
   if (loading) {
     return (
       <div className="dashboard-layout">
@@ -693,7 +720,12 @@ export default function DataAnalyticsPage() {
           <>
             <div style={{
               display: "flex", flexWrap: "wrap", justifyContent: "space-between",
-              alignItems: "center", gap: "0.6rem 2rem", marginBottom: "1rem", fontSize: "0.85rem",
+              alignItems: "center", gap: "0.6rem 2rem", fontSize: "0.85rem",
+              /* CHANGED 2026-12-01 - was marginBottom: "1rem". The line below
+                 is now the second half of this header and belongs against
+                 it; the 1rem that used to separate the header from the page
+                 moved to that line. */
+              marginBottom: "0.35rem",
             }}>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem 2rem" }}>
                 <span>
@@ -718,10 +750,11 @@ export default function DataAnalyticsPage() {
                   <span style={{ color: "var(--text-muted)" }}>Section: </span>
                   <span style={{ color: "var(--navy)", fontWeight: 600 }}>{exam.schedule ?? "—"}</span>
                 </span>
-                <span>
-                  <span style={{ color: "var(--text-muted)" }}>Students: </span>
-                  <span style={{ color: "var(--navy)", fontWeight: 600 }}>{papers.length}</span>
-                </span>
+                {/* MOVED 2026-12-01 - Ms. Melanie, page 28 requirement 1.
+                    "Students: 28" used to sit here, between Section and
+                    Items, where it read as the size of the class. It is now
+                    on the line below as "Total Students who took the Exam",
+                    beside the figure that really is the class size. */}
                 {totalItems > 0 && (
                   <span>
                     <span style={{ color: "var(--text-muted)" }}>Items: </span>
@@ -741,6 +774,40 @@ export default function DataAnalyticsPage() {
                 %
                 {totalPoints > 0 && <span>= {passMark} / {totalPoints}</span>}
               </label>
+            </div>
+
+            {/* NEW 2026-12-01 - Ms. Melanie, Recommendations page 28
+                requirement 1. Her RED circle sits directly under Subject and
+                Section - "in the next line" - and her BLUE circle is where
+                the old "Students:" figure moves to, so this is one line with
+                the roster total on the left and the papers count to its
+                right.
+
+                TWO DIFFERENT NUMBERS, and the labels now say which is which.
+                "Total Number of Students" is the class list; "Total Students
+                who took the Exam" is the papers uploaded. The difference
+                between them is the section at the foot of this page. */}
+            <div style={{
+              display: "flex", flexWrap: "wrap", gap: "0.35rem 2rem",
+              marginBottom: "1rem", fontSize: "0.85rem",
+            }}>
+              <span>
+                <span style={{ color: "var(--text-muted)" }}>
+                  Total Number of Students:{" "}
+                </span>
+                <span style={{ color: "var(--navy)", fontWeight: 600 }}
+                      title={rosterNote || undefined}>
+                  {rosterTotal === null ? "—" : rosterTotal}
+                </span>
+              </span>
+              <span>
+                <span style={{ color: "var(--text-muted)" }}>
+                  Total Students who took the Exam:{" "}
+                </span>
+                <span style={{ color: "var(--navy)", fontWeight: 600 }}>
+                  {papers.length}
+                </span>
+              </span>
             </div>
 
             {excluded > 0 && (

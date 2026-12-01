@@ -343,6 +343,35 @@ is("and there is no outsider note when there is no outsider",
    !a.includes("belongs to nobody"),
    "an outsider note appeared with no outsider in the fixture");
 
+/* ---------------------------------------------------------------- page 28
+   Ms. Melanie, Recommendations page 28 requirement 1. The same two numbers
+   as the section below, moved into the header and given labels that say
+   which is which. Read off the HEADER here rather than off the section, so
+   a screen that computes them correctly and prints them in the wrong place
+   still fails. */
+const lines = a.split("\n").map(l => l.trim());
+is("page 28: the roster total is in the header",
+   a.includes("Total Number of Students: 30"),
+   "no \"Total Number of Students: 30\" in the page text");
+is("page 28: and the papers count, relabelled",
+   a.includes("Total Students who took the Exam: 28"),
+   "no \"Total Students who took the Exam: 28\" in the page text");
+is("page 28: the old bare \"Students:\" figure is gone",
+   !lines.includes("Students: 28"),
+   "the header still carries the old label, so the figure was copied rather "
+   + "than moved and the screen now says 28 twice under two names");
+/* The two numbers must not be the same number. If the header showed the
+   papers count twice - the easiest way to get this wrong - both assertions
+   above would still pass on an exam where 30 and 28 happened to be equal,
+   which is why the fixture deliberately makes them differ. */
+is("page 28: they are two different numbers",
+   a.includes("Total Number of Students: 30")
+   && a.includes("Total Students who took the Exam: 28")
+   && !a.includes("Total Number of Students: 28"),
+   "the roster total reads 28 - the papers count printed twice under two "
+   + "labels, which is the easiest way to get this wrong and the reason the "
+   + "fixture makes the two numbers differ");
+
 is("CONTROL: nothing threw while rendering arm A",
    pageErrors.length === 0, pageErrors.join(" | "));
 
@@ -398,6 +427,16 @@ is("and it names both labels it looked for",
    "the teacher cannot see which of the two is spelled differently");
 is("it points at the screen that fixes it", c.includes("List of Students"));
 eq("and it did not fetch a roster", await classCalls(), ["list"]);
+/* page 28, the state that is not a number - in the header this time. */
+is("page 28: an unknown class size is a dash",
+   c.includes("Total Number of Students: —"),
+   "the header does not show a dash for a class whose list cannot be found");
+is("page 28: and never a nought",
+   !c.includes("Total Number of Students: 0"),
+   "the header says a real class has no students in it");
+is("page 28: the papers count is still shown",
+   c.includes("Total Students who took the Exam: 28"),
+   "a missing class list took the papers count with it");
 is("CONTROL: nothing threw while rendering arm C",
    pageErrors.length === 0, pageErrors.join(" | "));
 
@@ -417,6 +456,10 @@ is("and it says the rest of the page is unaffected",
 is("the four tables above are still there",
    d.includes("scored zero") && d.includes("passed"),
    "a class-list failure took the rest of the analytics with it");
+is("page 28: a failed lookup is a dash in the header too",
+   d.includes("Total Number of Students: —")
+   && !d.includes("Total Number of Students: 0"),
+   "an endpoint failure printed itself as a class of nought");
 is("CONTROL: nothing threw while rendering arm D",
    pageErrors.length === 0, pageErrors.join(" | "));
 
@@ -431,6 +474,10 @@ is("zero is printed when zero is the answer",
    "a complete class does not read as 0");
 is("and it says so in words too",
    e.includes("Every student on this list has a paper in this exam"));
+is("page 28: the header agrees with it",
+   e.includes("Total Number of Students: 28")
+   && e.includes("Total Students who took the Exam: 28"),
+   "28 on the list and 28 papers, and the header does not say so");
 eq("with no table", await missedTable(), null);
 is("CONTROL: nothing threw while rendering arm E",
    pageErrors.length === 0, pageErrors.join(" | "));
