@@ -29,6 +29,13 @@ export interface PaperScore {
 }
 
 export interface Paper {
+  /* NEW 2026-12-03 - Grace, on the Re-check button. How many of this paper's
+     answers were typed by a human rather than read by the scanner; the
+     re-check dialog counts the papers where this is above nought, because
+     re-checking overwrites exactly those answers. Optional with a `?` for
+     the same reason student_number is: the list endpoint supplies it and
+     the single-paper endpoint does not. */
+  hand_corrected?: number;
   /* NEW 2026-11-30 - Ms. Melanie, page 27 requirement 2. OPTIONAL with a `?`,
      not required-and-nullable like student_id: the list endpoint supplies it
      and the single-paper endpoint does not, so ABSENT means "not supplied by

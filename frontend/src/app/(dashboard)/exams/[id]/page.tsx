@@ -5,6 +5,15 @@ import Navbar from "@/components/ui/Navbar";
 import Button from "@/components/ui/Button";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import PapersTable from "@/components/papers/PapersTable";
+// NEW 2026-12-03 - Grace: the Re-check button asks which papers first, and
+// shows a bar while it reads them. The dialog is its own component because
+// ConfirmDialog takes a string; the arithmetic behind both is in the lib,
+// measured by measure/2026-12-03_recheck_plan.mjs.
+import RecheckDialog from "@/components/papers/RecheckDialog";
+import {
+  papersInScope, canRun, paperLabel, progressLabel, outcomeSummary,
+  type RecheckScope,
+} from "@/lib/recheckPlan";
 import AddEditPaperModal from "@/components/papers/AddEditPaperModal";
 import EditPaperModal from "@/components/papers/EditPaperModal";
 import { examService } from "@/services/examService";
@@ -187,6 +196,26 @@ export default function ViewExamPage() {
   const [recheckBusy, setRecheckBusy] = useState(false);
   const [recheckDone, setRecheckDone] = useState(0);
   const recheckStop = useRef(false);
+
+  /* NEW 2026-12-03 - Grace: "an option if it's only a selected paper or all
+     paper, then apply progress bar".
+
+     `recheckIds` is the TICK-BOX state and nothing else. It is deliberately
+     not `selectedPaper`, which is the paper open in the viewer on the right:
+     those are two different kinds of selection on one screen, and conflating
+     them would mean opening a paper to read it silently enlists it in the
+     next re-check.
+
+     A Set, always REPLACED rather than mutated - React compares by identity
+     and a mutated Set would not re-render the ticks.
+
+     `recheckTotal` is a snapshot taken when the run starts, not
+     `papers.length`: the run covers the papers chosen at that moment, and a
+     denominator that moved when a paper was added mid-run would make the bar
+     go backwards. */
+  const [recheckIds,     setRecheckIds]     = useState<Set<number>>(new Set());
+  const [recheckTotal,   setRecheckTotal]   = useState(0);
+  const [recheckCurrent, setRecheckCurrent] = useState<string | null>(null);
 
   // Delete confirm dialog
   const [deletingPaper, setDeletingPaper] = useState<Paper | null>(null);
@@ -375,17 +404,37 @@ export default function ViewExamPage() {
    *
    * A FAILURE DOES NOT STOP THE RUN. One unreadable paper should not leave
    * the other eleven unchecked; it is counted and named at the end. */
-  const handleRecheckAll = async () => {
+  /* CHANGED 2026-12-03 - it takes a SCOPE now. Everything above still holds:
+     sequential rather than Promise.all, and one failure does not stop the
+     run.
+
+     `papersInScope` rather than a filter written here. It drops ticked ids
+     whose paper is gone, refuses to turn an empty selection into every
+     paper, and is measured - see lib/recheckPlan.ts, which says why each of
+     those matters more than it looks. */
+  const handleRecheck = async (scope: RecheckScope) => {
     const token = getToken();
     if (!token) { router.replace("/login"); return; }
+    const run = papersInScope(papers, recheckIds, scope);
     setRecheckAsk(false);
+    /* Not an error and not a toast: the dialog's confirm button is disabled
+       in this state, so arriving here means something changed underneath it
+       - the one paper ticked was deleted in another tab while the dialog was
+       open. Doing nothing is the right answer. */
+    if (!canRun(run)) return;
+
     recheckStop.current = false;
     setRecheckBusy(true);
     setRecheckDone(0);
+    setRecheckTotal(run.length);
+    setRecheckCurrent(null);
 
     let done = 0, failed = 0, review = 0;
-    for (const p of papers) {
+    for (const p of run) {
       if (recheckStop.current) break;
+      /* Set BEFORE the await, so the bar names the paper being read rather
+         than the one just finished. */
+      setRecheckCurrent(paperLabel(p));
       try {
         const r = await paperService.grade(examId, p.paper_id, token);
         done++;
@@ -404,13 +453,10 @@ export default function ViewExamPage() {
       } catch {}
     }
     setRecheckBusy(false);
+    setRecheckCurrent(null);
 
-    const bits: string[] = [`${done} paper(s) re-checked`];
-    if (review > 0) bits.push(`${review} need your review`);
-    if (failed > 0) bits.push(`${failed} could not be read`);
-    if (recheckStop.current) bits.push("stopped early");
     setToast({
-      msg: bits.join(" \u00b7 "),
+      msg: outcomeSummary({ done, failed, review, stopped: recheckStop.current }),
       type: (failed > 0 || review > 0 || recheckStop.current) ? "error" : "success",
     });
   };
@@ -923,9 +969,17 @@ export default function ViewExamPage() {
                       onClick={() => { if (recheckBusy) recheckStop.current = true;
                                       else setRecheckAsk(true); }}
                       style={{ fontSize: "0.82rem", padding: "0.4rem 0.9rem" }}>
+                {/* CHANGED 2026-12-03. It no longer says "all", because it no
+                    longer only does all; once rows are ticked it says how
+                    many, so the count is visible before the dialog opens.
+                    While running it is still the Stop button, and the
+                    denominator is now the RUN's size rather than the exam's -
+                    "Stop - 3 of 5" for a run of five. */}
                 {recheckBusy
-                  ? `Stop — ${recheckDone} of ${papers.length}`
-                  : "Re-check all papers"}
+                  ? `Stop — ${recheckDone} of ${recheckTotal}`
+                  : recheckIds.size > 0
+                    ? `Re-check ${recheckIds.size} paper${recheckIds.size === 1 ? "" : "s"}`
+                    : "Re-check papers"}
               </Button>
             )}
             <Button variant="secondary" onClick={handleDownloadExcel} disabled={downloading}
@@ -949,6 +1003,35 @@ export default function ViewExamPage() {
             X/Y"; the alphabetical sort is on by default inside the table.
             `exam` is non-null here: the `if (loadError || !exam)` guard above
             returns before this point. */}
+        {/* NEW 2026-12-03 - Grace: "apply progress bar for rechecking as well
+            like just like when you're uploading". The same bar as
+            BatchUploadModal's, down to the 8px height and the orange fill,
+            because they report the same thing at the same speed and two
+            different-looking bars for one 40-seconds-a-page wait would read
+            as two different kinds of progress.
+
+            ABOVE THE TABLE rather than inside the dialog: the dialog closes
+            when the run starts, and a sixteen-minute job needs somewhere to
+            live that is not a modal. */}
+        {recheckBusy && (
+          <div style={{ marginBottom: "0.6rem" }}>
+            <div role="progressbar" aria-valuemin={0} aria-valuemax={recheckTotal}
+                 aria-valuenow={recheckDone} aria-label="Papers re-checked"
+                 style={{ height: 8, borderRadius: 4, background: "var(--border)",
+                          overflow: "hidden", margin: "0 0 0.4rem" }}>
+              <div style={{
+                height: "100%",
+                width: `${recheckTotal ? (recheckDone / recheckTotal) * 100 : 0}%`,
+                background: "var(--orange)", transition: "width 0.3s",
+              }} />
+            </div>
+            <p style={{ fontSize: "0.78rem", color: "var(--text-muted)", margin: 0 }}>
+              {progressLabel(recheckDone, recheckTotal, recheckCurrent)}
+              <span style={{ color: "var(--orange)" }}> (about 40s a page)</span>
+            </p>
+          </div>
+        )}
+
         <PapersTable
           papers={papers}
           selectedPaperId={selectedPaper?.paper_id ?? null}
@@ -956,6 +1039,16 @@ export default function ViewExamPage() {
           onEdit={handleEditPaper}
           onDelete={handleDeleteRequest}
           totalItems={exam.answer_keys?.reduce((n, k) => n + (k.points ?? 1), 0) || null}
+          /* NEW 2026-12-03 - the tick-boxes. A new Set every time rather than
+             a mutation, because React compares by identity. */
+          selectedIds={recheckIds}
+          onToggle={(id) => setRecheckIds(prev => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id); else next.add(id);
+            return next;
+          })}
+          onToggleAll={(on) => setRecheckIds(
+            on ? new Set(papers.map(p => p.paper_id)) : new Set())}
         />
 
         {/* NEW 2026-11-24 — Sir Alex Passion, 8:09 AM.
@@ -976,24 +1069,14 @@ export default function ViewExamPage() {
             A teacher who has corrected OCR errors by hand should be told
             that before, not after. */}
         {recheckAsk && (
-          <ConfirmDialog
-            title="Re-check all test papers"
-            message={
-              `This will read all ${papers.length} test paper(s) again against the `
-              + `current answer key. Nothing is re-uploaded — the photos are already `
-              + `saved — but the reading takes about 40 seconds per page, so this `
-              + `may take around ${Math.max(1, Math.round(papers.length * totalPages * 40 / 60))} `
-              + `minute(s). You can stop it at any time.\n\n`
-              + `Any answer you corrected by hand on a paper will be replaced by `
-              + `what the scanner reads this time. If you only changed one answer `
-              + `key item, close this and edit that item instead — that updates `
-              + `every paper straight away and keeps your corrections.`
-            }
-            confirmLabel="Yes, re-check all"
-            cancelLabel="Cancel"
-            onConfirm={handleRecheckAll}
+          <RecheckDialog
+            papers={papers}
+            /* An array, not the Set: the component takes a plain list so it
+               can be rendered in a bench without constructing one. */
+            selectedIds={[...recheckIds]}
+            pagesPerPaper={totalPages}
+            onConfirm={handleRecheck}
             onCancel={() => setRecheckAsk(false)}
-            dangerous
           />
         )}
 

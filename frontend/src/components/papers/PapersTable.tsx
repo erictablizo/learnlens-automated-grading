@@ -38,6 +38,19 @@ interface Props {
    */
   totalItems:      number | null;
   /**
+   * NEW 2026-12-03 - Grace, on the Re-check button: tick-boxes, so a re-check
+   * can cover the papers she picked rather than all of them.
+   *
+   * ALL THREE OPTIONAL, and that is deliberate. A caller that passes none of
+   * them gets exactly the table it has today: no tick column, no header
+   * cell, the same five columns and the same colSpan. This component is
+   * mounted on one screen, but an optional prop is the difference between
+   * adding a feature and changing everybody's contract.
+   */
+  selectedIds?:    ReadonlySet<number>;
+  onToggle?:       (paperId: number) => void;
+  onToggleAll?:    (checked: boolean) => void;
+  /**
    * NEW 2026-11-11 — "View Exam sorted alphabetically" (Alex & Bancud).
    *
    * Defaults to the alphabetical order they asked for. `"added"` is kept
@@ -121,26 +134,60 @@ function SplitBadge() {
   );
 }
 
-const HEAD = (
-  <tr>
-    <th style={{ width: 40 }}>ID</th>
-    <th>Last Name</th>
-    <th>First Name</th>
-    {/* CHANGED 2026-11-11: 80 -> 110. "11+ of 19" does not fit in 80px and
-        would have wrapped mid-score. */}
-    <th style={{ width: 110 }}>Score</th>
-    <th style={{ width: 90 }}>Actions</th>
-  </tr>
-);
+/* CHANGED 2026-12-03 - a function rather than a constant, because the tick
+   column exists only when the parent asked for it. `select` being null is
+   the table exactly as it was.
+
+   THE HEADER BOX IS THREE-STATE. Checked when every paper is ticked, the
+   browser's indeterminate dash when only some are - which cannot be set
+   from JSX and has to go through the element, hence the ref. A plain
+   unchecked box above three ticked rows reads as "none selected" and is
+   the kind of thing that gets clicked twice. */
+function head(select: null | {
+  allOn: boolean; some: boolean; onAll: (v: boolean) => void;
+}) {
+  return (
+    <tr>
+      {select && (
+        <th style={{ width: 34 }}>
+          <input
+            type="checkbox"
+            aria-label="Tick every paper"
+            checked={select.allOn}
+            ref={el => { if (el) el.indeterminate = !select.allOn && select.some; }}
+            onChange={e => select.onAll(e.target.checked)}
+          />
+        </th>
+      )}
+      <th style={{ width: 40 }}>ID</th>
+      <th>Last Name</th>
+      <th>First Name</th>
+      {/* CHANGED 2026-11-11: 80 -> 110. "11+ of 19" does not fit in 80px and
+          would have wrapped mid-score. */}
+      <th style={{ width: 110 }}>Score</th>
+      <th style={{ width: 90 }}>Actions</th>
+    </tr>
+  );
+}
 
 export default function PapersTable({
   papers, selectedPaperId, onSelect, onEdit, onDelete, totalItems, sort = "name",
+  selectedIds, onToggle, onToggleAll,
 }: Props) {
+  /* NEW 2026-12-03. Tick-boxes are drawn only when the parent passes BOTH a
+     set and a way to change it - a column of boxes that do nothing is worse
+     than no column. */
+  const selectable = !!selectedIds && !!onToggle;
+  const tickedHere = selectable
+    ? papers.filter(p => selectedIds!.has(p.paper_id)).length
+    : 0;
   if (papers.length === 0) {
     return (
       <div className="table-wrapper">
         <table>
-          <thead>{HEAD}</thead>
+          {/* No tick column on an empty table: there is nothing to tick, and
+              a tick-all above "No test papers added yet" is furniture. */}
+          <thead>{head(null)}</thead>
           <tbody>
             <tr>
               {/* CHANGED 2026-11-04: colSpan 4 -> 5. Two name columns now. */}
@@ -162,7 +209,11 @@ export default function PapersTable({
   return (
     <div className="table-wrapper">
       <table aria-label="Test papers">
-        <thead>{HEAD}</thead>
+        <thead>{head(selectable && onToggleAll ? {
+          allOn: tickedHere === papers.length && papers.length > 0,
+          some:  tickedHere > 0,
+          onAll: onToggleAll,
+        } : null)}</thead>
         <tbody>
           {rows.map((p, idx) => {
             const isSelected = p.paper_id === selectedPaperId;
@@ -182,6 +233,21 @@ export default function PapersTable({
                   outline:    isSelected ? "1.5px solid var(--orange)" : undefined,
                 }}
               >
+                {/* NEW 2026-12-03. stopPropagation, like the Actions cell:
+                    the whole row is a button that opens the paper for
+                    checking, and ticking a box must not also open it - a
+                    teacher ticking five rows would otherwise load five
+                    papers and leave the fifth one showing. */}
+                {selectable && (
+                  <td onClick={e => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      checked={selectedIds!.has(p.paper_id)}
+                      onChange={() => onToggle!(p.paper_id)}
+                      aria-label={`Tick ${p.student_name} for re-checking`}
+                    />
+                  </td>
+                )}
                 {/* This column has always been the ROW NUMBER, not paper_id -
                     it renumbers whenever a paper is added or removed. Sorting
                     renumbers it too, which is consistent: row 1 is now the

@@ -140,6 +140,16 @@ if m is not None:
     ok("the key is serialised", "student_number" in dumped)
     eq("with the value", dumped.get("student_number"), "2021-00123")
 
+# NEW 2026-12-03 - hand_corrected, for the re-check dialog's warning.
+ok("PaperListResponse has hand_corrected", "hand_corrected" in fields,
+   "the field is not on the model, so the dialog cannot count the papers "
+   "whose hand-typed answers a re-check would overwrite")
+if "hand_corrected" in fields:
+    eq("it defaults to 0, not None", fields["hand_corrected"].default, 0)
+    eq("and it is a plain int", fields["hand_corrected"].annotation, int)
+    eq("an ORM row without it still validates, as 0",
+       PaperListResponse.model_validate(FakeRow(3, 1, "X", "y")).hand_corrected, 0)
+
 # A paper typed in by name - no roster student at all.
 nameless = PaperListResponse.model_validate(FakeRow(2, None, "Reyes", "Ana"))
 eq("a paper with no student_id serialises a null number",
@@ -195,13 +205,19 @@ else:
        "comment records this exact filter returning an empty dictionary, "
        "which is the Student ID Alex could not find")
 
-    # One query, not one per paper: count db.execute calls, and refuse any
-    # that sit inside a loop.
+    # UPDATED 2026-12-03. This said "exactly one query" and was right when
+    # the handler only looked up student numbers. The re-check dialog needs
+    # a second, grouped count of hand-typed answers, so the invariant is now
+    # A FIXED NUMBER OF QUERIES rather than one: what must never happen is a
+    # query PER PAPER, which the loop check below is what really guards.
+    # Raising a limit because the code changed is only honest if the limit
+    # still forbids the thing it was written to forbid - two is a constant,
+    # twenty-nine on a class of twenty-eight is not.
     executes = [n for n in ast.walk(handler)
                 if isinstance(n, ast.Call)
                 and isinstance(n.func, ast.Attribute)
                 and n.func.attr == "execute"]
-    ok("SOURCE CHECK: exactly one query", len(executes) == 1,
+    ok("SOURCE CHECK: a fixed, small number of queries", len(executes) <= 2,
        f"{len(executes)} db.execute calls in the handler")
 
     in_loop = []
@@ -216,10 +232,39 @@ else:
        f"db.execute is called inside a loop (line(s) {in_loop}) - that is "
        f"one round trip per paper")
 
-    ok("SOURCE CHECK: the empty case returns early",
-       "if not sids" in body,
-       "an exam whose papers were all typed in by name would still run a "
-       "query with an empty IN () list")
+    # UPDATED 2026-12-03. Was `if not sids` - the early return for an exam
+    # whose papers were all typed in by name. The handler now needs the
+    # hand-corrected counts whether or not any paper has a student, so the
+    # early return moved up to "no papers at all" and the student lookup is
+    # guarded in place instead.
+    ok("SOURCE CHECK: an exam with no papers runs no query",
+       "if not rows" in body,
+       "an empty exam would still run queries with empty IN () lists")
+    ok("SOURCE CHECK: the student lookup is still guarded",
+       "if sids" in body,
+       "an exam whose papers were all typed in by name would run a student "
+       "lookup with an empty IN () list")
+
+    # NEW 2026-12-03 - the hand-corrected count the re-check dialog warns on.
+    ok("SOURCE CHECK: hand-typed answers are counted",
+       "ocr_confidence" in body,
+       "the handler never counts hand-typed answers, so hand_corrected "
+       "stays 0 and the re-check dialog warns about nothing")
+    # THE DIRECTION, not just the column. ocr_confidence IS NOT NULL counts
+    # the answers the SCANNER read - the exact complement - and the dialog
+    # would then warn about the papers that have nothing to lose and stay
+    # silent on the ones that do. Added 2026-12-03 after the mutation
+    # "the count ignores who typed the answer" went through uncaught.
+    ok("SOURCE CHECK: and it is IS NULL, the human marker",
+       "ocr_confidence.is_(None)" in body,
+       "the count is not testing `ocr_confidence IS NULL`. IS NOT NULL is "
+       "the complement: the warning would then name every paper the scanner "
+       "read and none of the ones a human typed over")
+    ok("SOURCE CHECK: and counted GROUPED, not per paper",
+       "group_by" in body,
+       "no GROUP BY - the count is being gathered some other way, and the "
+       "loop check above is the only thing standing between that and one "
+       "query per paper")
 
 print()
 print(f"  {passed} passed, {len(failed)} failed")

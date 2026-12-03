@@ -39,21 +39,41 @@ MUTATIONS = [
      "        .where(Student.student_id.in_(sids))",
      "        .where(Student.student_id.in_(sids), Student.created_by == uid)"),
     (ROUTE, "one query per paper",
-     """    numbers = {sid: num for sid, num in (await db.execute(
-        select(Student.student_id, Student.student_number)
-        .where(Student.student_id.in_(sids))
+     """    corrected = {pid: n for pid, n in (await db.execute(
+        select(PaperScore.paper_id, func.count())
+        .where(PaperScore.paper_id.in_(pids),
+               PaperScore.ocr_confidence.is_(None))
+        .group_by(PaperScore.paper_id)
     )).all()}""",
-     """    numbers = {}
-    for _sid in sids:
-        numbers[_sid] = (await db.execute(
-            select(Student.student_number)
-            .where(Student.student_id == _sid)
-        )).scalar_one_or_none()"""),
+     """    corrected = {}
+    for _pid in pids:
+        corrected[_pid] = (await db.execute(
+            select(func.count())
+            .where(PaperScore.paper_id == _pid,
+                   PaperScore.ocr_confidence.is_(None))
+        )).scalar_one()"""),
+
+    # NEW 2026-12-03 - the hand-corrected count the dialog warns on.
+    (ROUTE, "hand-typed answers are never counted",
+     "    corrected = {pid: n for pid, n in (await db.execute(",
+     "    corrected = {}\n    _unused = ({pid: n for pid, n in (await db.execute("),
+
+    (ROUTE, "the count ignores who typed the answer",
+     "               PaperScore.ocr_confidence.is_(None))",
+     "               PaperScore.ocr_confidence.is_not(None))"),
+
+    (SCHEMA, "hand_corrected is gone",
+     "    hand_corrected: int = 0\n", ""),
+
+    (SCHEMA, "hand_corrected defaults to 1",
+     "    hand_corrected: int = 0",
+     "    hand_corrected: int = 1"),
+
     (ROUTE, "the number is never looked up",
      "        select(Student.student_id, Student.student_number)",
      "        select(Student.student_id, Student.student_id)"),
     (ROUTE, "the empty case runs a query anyway",
-     "    if not sids:", "    if False:"),
+     "    if not rows:", "    if False:"),
 ]
 
 

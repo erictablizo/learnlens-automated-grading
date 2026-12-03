@@ -210,6 +210,24 @@ class PaperListResponse(BaseModel):
     # a corrected student number could not reach - the roster screen edits
     # one row and this one would keep the old spelling for ever.
     student_number: Optional[str] = None
+    # NEW 2026-12-03 - Grace, on the Re-check button: how many of this
+    # paper's answers a HUMAN typed, so the dialog can say "3 of these 5
+    # papers have answers you corrected by hand" before it overwrites them.
+    #
+    # ocr_confidence IS NULL is the marker, and it is not a new one:
+    # ml/grader.py gives every read answer a float (0.0 by default) and
+    # paper_answer_service.override_answer leaves it NULL, which is exactly
+    # what teacher_correction_service.py has counted by since 25 November.
+    # One definition of "a human typed this", in three places that agree.
+    #
+    # A COUNT, not a boolean. The screen shows papers, but the number of
+    # answers behind each is what a future per-row marker would need, and
+    # a boolean cannot be widened into it later without another migration
+    # of the response shape.
+    #
+    # 0 rather than Optional[int]: a paper with no corrections has none,
+    # which is a number, not an unknown.
+    hand_corrected: int = 0
     student_name: str
     # NEW 2026-11-04 — PapersTable shows "Last Name" and "First Name" as two
     # columns (her page 4), and this is the model behind that table. It is also

@@ -30,7 +30,7 @@ from app.services.auth_service import get_current_user
 # CHANGED 2026-11-11: Exam is imported now. _owned_paper() below joins through
 # it, because ownership of a paper is ownership of the exam it belongs to.
 from app.models.models import TestPaper, PaperPage, PaperScore, Exam, Student
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, func
 
 router = APIRouter(prefix="/exams/{exam_id}/papers", tags=["papers"])
 bearer = HTTPBearer()
@@ -123,22 +123,47 @@ async def list_papers(exam_id: int, uid: int = Depends(_uid), db: AsyncSession =
     PaperListResponse tomorrow keeps working without touching this handler.
     """
     rows = await paper_service.get_papers(db, exam_id, uid)
+    if not rows:
+        return rows
+
+    # The student numbers. Page 27 requirement 2.
     sids = {p.student_id for p in rows
             if getattr(p, "student_id", None) is not None}
-    if not sids:
-        # Every paper on this exam was typed in by name. Nothing to look up,
-        # and the field stays None - which the screen shows as a dash.
-        return rows
-    numbers = {sid: num for sid, num in (await db.execute(
-        select(Student.student_id, Student.student_number)
-        .where(Student.student_id.in_(sids))
+    numbers: dict[int, str] = {}
+    if sids:
+        numbers = {sid: num for sid, num in (await db.execute(
+            select(Student.student_id, Student.student_number)
+            .where(Student.student_id.in_(sids))
+        )).all()}
+
+    # NEW 2026-12-03 - how many answers on each paper a HUMAN typed, for the
+    # re-check dialog's warning. ocr_confidence IS NULL is the marker
+    # teacher_correction_service.py already counts by.
+    #
+    # GROUPED, one query for the whole list, the same shape as the numbers
+    # above. A paper with no corrections simply does not come back and keeps
+    # the model default of 0 - the alternative, a LEFT JOIN with COALESCE,
+    # would be one query too but would also multiply the paper rows by their
+    # score rows, which is the mistake exams_for_student's comment records.
+    pids = [p.paper_id for p in rows]
+    corrected = {pid: n for pid, n in (await db.execute(
+        select(PaperScore.paper_id, func.count())
+        .where(PaperScore.paper_id.in_(pids),
+               PaperScore.ocr_confidence.is_(None))
+        .group_by(PaperScore.paper_id)
     )).all()}
+
     out: List[PaperListResponse] = []
     for p in rows:
         model = PaperListResponse.model_validate(p)
+        update: dict = {}
         if model.student_id is not None and model.student_id in numbers:
-            model = model.model_copy(
-                update={"student_number": numbers[model.student_id]})
+            update["student_number"] = numbers[model.student_id]
+        n = corrected.get(model.paper_id, 0)
+        if n:
+            update["hand_corrected"] = n
+        if update:
+            model = model.model_copy(update=update)
         out.append(model)
     return out
 
