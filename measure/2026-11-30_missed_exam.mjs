@@ -46,41 +46,102 @@ if (!fs.existsSync(LIB)) {
 }
 
 /* ---------------------------------------------------------------- loading */
-/* Re-exec under --experimental-strip-types unless already inside it. The
-   flag is checked by TRYING it: parsing `node --version` and comparing
-   numbers would call 22.6.0 and 22.23.5 by the same rule and get one of
-   them wrong on a build where the flag was backported or removed. */
-async function load() {
-  if (process.env.MISSED_BENCH_STRIPPED === "1") {
-    return import(pathToFileURL(LIB).href);
-  }
-  const r = spawnSync(
-    process.execPath,
-    ["--experimental-strip-types", "--no-warnings", SELF],
-    { stdio: "inherit", env: { ...process.env, MISSED_BENCH_STRIPPED: "1" } },
-  );
-  if (r.status === 0 || r.status === 1 || r.status === 2) process.exit(r.status);
+/* REWRITTEN 2026-12-03, rev b. This used to re-execute itself in a CHILD
+   process under --experimental-strip-types. On Grace's Windows Node that
+   child printed its verdict and then died on the way out:
 
-  /* Strip-types is not available. esbuild, if the tree has it. */
+       44 passed, 0 failed
+       Assertion failed: !(handle->flags & UV_HANDLE_CLOSING),
+         file src\win\async.c, line 76
+
+   libuv asserting during teardown, after the work was done. The exit code
+   was then neither 0 nor 1, the parent fell through to its esbuild branch
+   and announced that TypeScript could not be loaded - on a run that had
+   just passed every case. The bench was right and its exit code was not.
+
+   So there is no child any more. node:module's stripTypeScriptTypes does
+   the same erasure the flag does, in process, synchronously, with no
+   handles to close and no exit code to misread.
+
+   THE TEMP FILE SITS BESIDE THE LIB, which is only safe because the lib
+   imports NOTHING - a relative import would resolve from the temp file's
+   directory. If this module ever grows an import, bundle it instead.
+
+   The esbuild and child-process paths are kept below as fallbacks for a
+   Node too old for the stripper, in that order. */
+/* The stripper is flagged experimental and says so on first use. The notice
+   is true and unhelpful here - it would print above every run of every
+   bench - so it is filtered out BY MESSAGE and every other warning is still
+   shown. Suppressing all warnings would also hide the ones worth reading. */
+process.removeAllListeners("warning");
+process.on("warning", w => {
+  if (!/stripTypeScriptTypes|Type Stripping|experimental/i.test(String(w.message))) {
+    console.warn(w);
+  }
+});
+
+async function load() {
+  const src = fs.readFileSync(LIB, "utf8");
+  const tmp = path.join(path.dirname(LIB), ".missedExam.mjs");
+
+  try {
+    const nodeModule = await import("node:module");
+    if (typeof nodeModule.stripTypeScriptTypes === "function") {
+      fs.writeFileSync(tmp, nodeModule.stripTypeScriptTypes(src, { mode: "strip" }));
+      try {
+        return await import(`${pathToFileURL(tmp).href}?t=${Date.now()}`);
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    }
+  } catch (e) {
+    if (process.env.BENCH_DEBUG) console.error("in-process strip failed:", e);
+    fs.rmSync(tmp, { force: true });
+  }
+
   let esbuild = null;
   try { esbuild = await import("esbuild"); } catch { /* not installed */ }
-  if (!esbuild) {
-    bail(`this Node cannot load TypeScript and esbuild is not installed.
-  Either use Node 22.6 or newer (node --version), or run:
+  if (esbuild) {
+    await esbuild.build({
+      entryPoints: [LIB], outfile: tmp, format: "esm",
+      loader: { ".ts": "ts" }, logLevel: "warning",
+    });
+    try {
+      return await import(`${pathToFileURL(tmp).href}?t=${Date.now()}`);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+
+  /* Last resort, for a Node with the flag but no stripper: the child. Its
+     exit code is used only when it is one this bench understands, for the
+     reason written at the top of this comment. */
+  if (process.env.BENCH_STRIPPED !== "1") {
+    const r = spawnSync(
+      process.execPath,
+      ["--experimental-strip-types", "--no-warnings", SELF],
+      { stdio: "inherit", env: { ...process.env, BENCH_STRIPPED: "1" } },
+    );
+    if (r.status === 0 || r.status === 1 || r.status === 2) {
+      process.exitCode = r.status;
+      return null;
+    }
+  } else {
+    return import(pathToFileURL(LIB).href);
+  }
+
+  bail(`this Node cannot load TypeScript.
+  node:module.stripTypeScriptTypes is missing (Node 22.13+ has it), esbuild
+  is not installed, and the --experimental-strip-types child did not finish
+  cleanly. Either upgrade Node, or run:
       npm install --no-save esbuild
   from the folder that holds package.json, then run this again.`);
-  }
-  const out = path.join(ROOT, ".missedExam.bench.mjs");
-  await esbuild.build({
-    entryPoints: [LIB], outfile: out, format: "esm",
-    loader: { ".ts": "ts" }, logLevel: "warning",
-  });
-  const mod = await import(pathToFileURL(out).href);
-  fs.rmSync(out, { force: true });
-  return mod;
 }
 
 const M = await load();
+if (M === null) {
+  /* The child did the work and its status is already on process.exitCode. */
+} else {
 
 for (const name of ["missedExam", "findClassList", "missedLabel", "nameKey",
                     "unlisted", "byRosterName", "sameLabel"]) {
@@ -240,4 +301,5 @@ const nums = (rows) => rows.map(r => r.student_number);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
-process.exit(fail === 0 ? 0 : 1);
+process.exitCode = fail === 0 ? 0 : 1;
+}

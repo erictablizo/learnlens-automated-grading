@@ -133,13 +133,23 @@ const click = async (sel, what) => {
   }
 };
 
+let arm = 0;
 const render = async (papers, ids, pages = 2) => {
+  arm += 1;
   await page.evaluate(([p, i, g]) => window.__RENDER__(p, i, g), [papers, ids, pages]);
+  /* Waits for THIS arm's marker. Waiting for the dialog's heading looked
+     right and was not: the heading is still on the screen from the arm
+     before, so the wait returned before the new render had committed and
+     the assertions read the previous arm. It showed up as a flake - 33, 30,
+     32 passed on three consecutive runs of an unchanged dialog. */
   try {
-    await page.waitForSelector("text=Re-check test papers", { timeout: 3000 });
+    /* state: "attached", not the default "visible" - the marker is a
+       `hidden` span and a visible-wait on it never resolves. */
+    await page.waitForSelector(`[data-arm="${arm}"]`,
+                               { state: "attached", timeout: 3000 });
   } catch {
-    failed.push("the dialog did not render at all - no \"Re-check test "
-      + "papers\" heading appeared");
+    failed.push(`arm ${arm} never rendered - no [data-arm="${arm}"] marker `
+      + "appeared, so the dialog did not mount at all");
     await report();
   }
 };

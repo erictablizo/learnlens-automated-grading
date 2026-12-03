@@ -102,10 +102,44 @@ MUTATIONS = [
 ]
 
 
+import re
+
+
+VERDICT = re.compile(r"(\d+) passed, (\d+) failed")
+
+
 def run_bench():
+    """(verdict, output, note).
+
+    THE PRINTED LINE WINS OVER THE EXIT CODE, and that is not laziness.
+    On 3 December Grace's Node printed
+
+        44 passed, 0 failed
+        Assertion failed: !(handle->flags & UV_HANDLE_CLOSING),
+          file src\\win\\async.c, line 76
+
+    - libuv asserting during teardown, AFTER every case had run and been
+    reported. The exit code that came back described the runtime's exit,
+    not the measurement, and this script declared the negative control
+    failed on a bench that had just passed.
+
+    So: if the bench printed a verdict, that is the verdict, and a
+    disagreeing exit code is reported beside it rather than believed. If it
+    printed none, it did not get far enough to have one and the exit code
+    is all there is.
+    """
     r = subprocess.run(["node", str(BENCH)], cwd=str(ROOT),
                        capture_output=True, text=True)
-    return r.returncode, (r.stdout or "") + (r.stderr or "")
+    out = (r.stdout or "") + (r.stderr or "")
+    m = VERDICT.search(out)
+    if m:
+        verdict = 1 if int(m.group(2)) else 0
+        note = ("" if verdict == r.returncode
+                else f"  [exit {r.returncode} disagreed with the printed "
+                     f"verdict; the printed one is used]")
+        return verdict, out, note
+    return (r.returncode if r.returncode in (0, 1, 2) else 2), out, \
+           "  [the bench printed no verdict line]"
 
 
 def main():
@@ -120,14 +154,14 @@ def main():
     BAK.write_bytes(original)
     text = original.decode("utf-8").replace("\r\n", "\n")
 
-    code, out = run_bench()
+    code, out, note = run_bench()
     if code != 0:
         print("NEGATIVE CONTROL FAILED: the bench does not pass the "
               "unmutated file.\n")
         print(out)
         BAK.unlink(missing_ok=True)
         return 2
-    print("negative control: bench passes the unmutated file\n")
+    print(f"negative control: bench passes the unmutated file{note}\n")
 
     caught = missed = crashed = 0
     try:
@@ -138,7 +172,7 @@ def main():
                 crashed += 1
                 continue
             LIB.write_text(text.replace(old, new), encoding="utf-8", newline="")
-            code, out = run_bench()
+            code, out, note = run_bench()
             if code == 1:
                 caught += 1
                 mark = "caught"
