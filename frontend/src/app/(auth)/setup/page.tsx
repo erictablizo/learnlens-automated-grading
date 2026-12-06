@@ -46,8 +46,42 @@ export default function ProfileSetupPage() {
   const [saving,        setSaving]        = useState(false);
   const [error,         setError]         = useState<string | null>(null);
 
+  /* CHANGED 2026-12-06 - Ms. Melanie, Recommendations page 25 requirement 1:
+     "during first login of Teacher's ID. Automatic, the name of the teacher
+     'First Name' and 'Last Name' will be automatically populated".
+
+     NOTHING NEW IS STORED FOR THIS. The administrator types both names into
+     Manage Users and admin_user_service.create_user writes them into
+     user_profiles in the same transaction as the account; GET /api/profile
+     has returned them ever since, which is how the sidebar can show a name
+     before the teacher has been anywhere. This page just never asked - it
+     started both boxes empty and made her retype what the system already
+     had. These are the same two lines Edit Profile has run since 1 October.
+
+     ONLY THE TWO NAMES. Prefilling `college` from here would fire the reset
+     effect below and wipe `course` on the way in; that is a bigger change
+     with a trap in it, and it is not what the requirement asks for.
+
+     `prev || ...` so a slow response cannot overwrite what the teacher has
+     already started typing.
+
+     THE CATCH IS DELIBERATELY SILENT. A profile that will not load leaves
+     the boxes empty, which is precisely what they were before today. A red
+     banner over a new teacher's first screen - on a form that works - would
+     report a problem she does not have. */
   useEffect(() => {
-    if (!isAuthenticated()) router.replace("/login");
+    if (!isAuthenticated()) { router.replace("/login"); return; }
+    const token = getToken();
+    if (!token) { router.replace("/login"); return; }
+    let alive = true;
+    profileService.get(token)
+      .then(p => {
+        if (!alive) return;
+        setFirstName(prev => prev || (p.first_name ?? ""));
+        setLastName(prev => prev || (p.last_name ?? ""));
+      })
+      .catch(() => { /* see the note above: empty boxes, no banner */ });
+    return () => { alive = false; };
   }, [router]);
 
   // Reset course and year when college changes (a CAST course and a 6th year
@@ -247,8 +281,11 @@ export default function ProfileSetupPage() {
                      color: "var(--text-muted)" }}>
           <li>Add a photo if you like &mdash; it is the only thing on this page
               you can leave blank.</li>
-          <li>Type your first and last name the way you want them to appear in
-              the sidebar. LearnLens keeps the capitals you type.</li>
+          {/* CHANGED 2026-12-06 - the names arrive filled in now, so telling
+              her to type them describes a screen that no longer exists. */}
+          <li>Your name is filled in from the account your administrator
+              created. Change it here if you want it to appear differently in
+              the sidebar &mdash; LearnLens keeps the capitals you type.</li>
           <li>Choose your college first; your course and year level appear once
               you have.</li>
           <li>Type your position, then press <strong>Continue &rarr;</strong>.
