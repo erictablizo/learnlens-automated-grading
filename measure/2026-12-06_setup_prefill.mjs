@@ -38,7 +38,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
 
-for (const f of ["frontend/src/app/setup/page.tsx", "bench_setup/build.mjs"]) {
+for (const f of ["frontend/src/app/(auth)/setup/page.tsx", "bench_setup/build.mjs"]) {
   if (!existsSync(join(ROOT, f))) {
     console.error(`CANNOT RUN: ${f} is not in this tree.\n` +
       "            Run this from the folder that holds package.json.");

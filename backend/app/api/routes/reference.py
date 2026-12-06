@@ -23,7 +23,8 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.schemas.reference import CollegeLists, CourseOut, YearLevelOut
+from app.schemas.reference import (CollegeLists, CourseOut, PositionOut,
+                                   YearLevelOut)
 from app.services import reference_service as ref
 from app.services.auth_service import get_current_user
 
@@ -76,3 +77,23 @@ async def lists(
                             for x in await ref.list_year_levels(db, c.college_id)],
         })
     return out
+
+
+@router.get("/positions", response_model=List[PositionOut])
+async def positions(
+    _: int = Depends(_signed_in),
+    db: AsyncSession = Depends(get_db),
+):
+    """Every ACTIVE position, for the Position dropdown on Setup and Edit
+    Profile. NEW 2026-12-06 - Ms. Melanie, page 25 requirements 2 and 3.
+
+    ITS OWN ENDPOINT rather than another key inside /lists. That response is
+    a list of colleges and positions do not belong to one, so they have
+    nowhere to sit inside it; widening it into an object would change the
+    shape its only reader already parses. Additive is free - nothing that
+    calls /lists today notices this exists.
+
+    `in_use` is left None, like everywhere on the teacher-facing router: how
+    many colleagues share a title is an administrator's business.
+    """
+    return [PositionOut.model_validate(p) for p in await ref.list_positions(db)]

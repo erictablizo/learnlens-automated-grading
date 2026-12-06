@@ -30,7 +30,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { getToken } from "@/lib/auth";
 import { adminReferenceService } from "@/services/referenceService";
-import type { College, Course, YearLevel } from "@/types/reference";
+import type { College, Course, Position, YearLevel } from "@/types/reference";
 
 const th: React.CSSProperties = {
   textAlign: "left", padding: "0.4rem 0.6rem", fontSize: "0.68rem",
@@ -87,8 +87,15 @@ export default function ReferenceLists() {
   const [newCourse, setNewCourse] = useState("");
   const [newLevel, setNewLevel] = useState("");
   const [newLabel, setNewLabel] = useState("");
-  const [editing, setEditing] = useState<{ kind: "college" | "course"; id: number } | null>(null);
+  const [editing, setEditing] = useState<
+    { kind: "college" | "course" | "position"; id: number } | null>(null);
   const [editText, setEditText] = useState("");
+
+  /* NEW 2026-12-06 — Ms. Melanie, page 25 requirement 3. A fourth list,
+     and a flat one: positions hang off no college, so they load once rather
+     than per selection. */
+  const [positions,  setPositions]  = useState<Position[]>([]);
+  const [newPosition, setNewPosition] = useState("");
 
   const token = () => getToken() ?? "";
 
@@ -109,7 +116,15 @@ export default function ReferenceLists() {
     }
   }, []);
 
+  const loadPositions = useCallback(async () => {
+    try { setPositions(await adminReferenceService.positions(token())); }
+    catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load the positions.");
+    }
+  }, []);
+
   useEffect(() => { loadColleges(); }, [loadColleges]);
+  useEffect(() => { loadPositions(); }, [loadPositions]);
   useEffect(() => { if (selected !== null) loadChildren(selected); }, [selected, loadChildren]);
 
   /**
@@ -129,7 +144,11 @@ export default function ReferenceLists() {
     } finally { setBusy(false); }
   };
 
-  const refresh = () => { loadColleges(); if (selected !== null) loadChildren(selected); };
+  const refresh = () => {
+    loadColleges();
+    loadPositions();
+    if (selected !== null) loadChildren(selected);
+  };
   const chosen = colleges.find(c => c.college_id === selected) ?? null;
 
   return (
@@ -401,6 +420,124 @@ export default function ReferenceLists() {
           Choose a college above to see its courses and year levels.
         </p>
       )}
+
+      {/* ── Positions ──────────────────────────────────────────────────────
+          NEW 2026-12-06 — Ms. Melanie, Recommendations page 25 requirement 3,
+          and this is where her red arrow points: below the college block,
+          outside it.
+
+          OUTSIDE the `chosen` branch above, deliberately. Courses and year
+          levels are a property of the selected college and vanish when none
+          is selected; a position is not, so this table is always on screen
+          whether or not a college is chosen.
+
+          HER TWO COLUMNS. "Position" is what a profile stores and is why
+          Rename is refused once anything holds it; "Position Description" is
+          what the dropdown shows and can be edited at any time. Edit here
+          edits the description, for that reason. */}
+      <section style={{ marginTop: "2.2rem" }}>
+        <h3 style={{ fontSize: "0.9rem", color: "var(--navy)", margin: "0 0 0.3rem" }}>
+          Positions
+        </h3>
+        <p style={{ fontSize: "0.78rem", color: "var(--text-muted)",
+                    lineHeight: 1.6, margin: "0 0 0.8rem", maxWidth: 680 }}>
+          The Position choices offered on Edit Profile and Setup. Switching a
+          row off hides it from the dropdown while every profile already using
+          it keeps working. The description is what a teacher sees; the
+          position itself cannot be renamed once a profile holds it, because
+          that is the text the profile stores.
+        </p>
+
+        <div style={{ overflowX: "auto", marginBottom: "1rem", maxWidth: 820 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr>
+                <th style={th}>Position</th>
+                <th style={th}>Position Description</th>
+                <th style={th}>In use</th>
+                <th style={th}>Status</th>
+                <th style={th} />
+              </tr>
+            </thead>
+            <tbody>
+              {positions.length === 0 ? (
+                <tr>
+                  <td style={{ ...td, color: "var(--text-muted)" }} colSpan={5}>
+                    No positions yet. Add Instructor, Professor and Dean below.
+                  </td>
+                </tr>
+              ) : positions.map(p => (
+                <tr key={p.position_id}>
+                  <td style={{ ...td, fontWeight: 600 }}>{p.name}</td>
+                  <td style={td}>
+                    {editing?.kind === "position" && editing.id === p.position_id ? (
+                      <span style={{ display: "flex", gap: "0.4rem" }}>
+                        <input value={editText} onChange={e => setEditText(e.target.value)}
+                               style={{ ...input, flex: 1 }} aria-label="Position description" />
+                        <button style={mini} disabled={busy} onClick={() => run(
+                          () => adminReferenceService.editPosition(
+                            p.position_id, { description: editText }, token()),
+                          () => { setEditing(null); refresh(); })}>Save</button>
+                        <button style={mini} onClick={() => setEditing(null)}>Cancel</button>
+                      </span>
+                    ) : (
+                      p.description
+                    )}
+                  </td>
+                  <td style={td}><Usage n={p.in_use} /></td>
+                  <td style={td}>
+                    <ActiveToggle on={p.active} onChange={v => run(
+                      () => adminReferenceService.editPosition(
+                        p.position_id, { active: v }, token()),
+                      refresh)} />
+                  </td>
+                  <td style={{ ...td, whiteSpace: "nowrap", textAlign: "right" }}>
+                    <button style={mini} disabled={busy}
+                            onClick={() => { setEditing({ kind: "position", id: p.position_id });
+                                             setEditText(p.description); }}>
+                      Edit
+                    </button>{" "}
+                    {/* Rendered always and hidden when it does not apply, for
+                        the reason the Colleges table's Delete gives: this
+                        cell is right-aligned, and leaving the button out
+                        slides Edit across into its place. */}
+                    <button style={{ ...mini, color: "#b42318",
+                                     visibility: p.in_use === 0 ? "visible" : "hidden" }}
+                            disabled={busy || p.in_use !== 0}
+                            aria-hidden={p.in_use !== 0 || undefined}
+                            tabIndex={p.in_use !== 0 ? -1 : undefined}
+                            onClick={() => run(
+                              () => adminReferenceService.deletePosition(p.position_id, token()),
+                              refresh)}>
+                      Delete
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* ONE BOX, not two. Her example has the position and its description
+            reading the same, and the backend copies the name into the
+            description when none is sent - so adding "Dean" is one word, and
+            the description is edited afterwards if it ever needs to differ. */}
+        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap",
+                      alignItems: "center", marginBottom: "0.5rem" }}>
+          <input value={newPosition} onChange={e => setNewPosition(e.target.value)}
+                 placeholder="Position, e.g. Dean" aria-label="New position"
+                 style={{ ...input, flex: "1 1 280px", minWidth: 220 }} />
+          <button className="btn" style={{ fontSize: "0.78rem" }}
+                  disabled={busy || !newPosition.trim()}
+                  onClick={() => run(
+                    () => adminReferenceService.addPosition(
+                      { name: newPosition.trim(),
+                        sort_order: positions.length + 1 }, token()),
+                    () => { setNewPosition(""); refresh(); })}>
+            Add
+          </button>
+        </div>
+      </section>
     </section>
   );
 }

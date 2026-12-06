@@ -23,6 +23,8 @@ from pydantic import BaseModel, field_validator
 # wrong place to find out.
 MAX_CODE_LENGTH = 20
 MAX_NAME_LENGTH = 255
+# NEW 2026-12-06 - matches user_profiles.position, varchar(255).
+MAX_POSITION_LENGTH = 255
 MAX_LABEL_LENGTH = 32
 MIN_YEAR_LEVEL = 1
 MAX_YEAR_LEVEL = 6
@@ -61,8 +63,32 @@ class CollegeOut(BaseModel):
 
 
 class CollegeIn(BaseModel):
-    code:        str
-    name:        str
+    """FIXED 2026-12-06: every field is OPTIONAL.
+
+    MEASURED, and this was a live defect rather than a tidy-up. This model
+    required `code` and `name`, and the admin screen sends neither when it
+    switches a row off or renames one:
+
+        ReferenceLists.tsx   editCollege(id, { active: false })   -> 422
+        ReferenceLists.tsx   editCollege(id, { name: "..." })     -> 422
+        CourseIn             editCourse(id, { active: false })    -> 422
+        YearLevelIn          editYearLevel(id, { active: false }) -> 422
+        YearLevelIn          editYearLevel(id, { label: "..." })  -> 422
+
+    So every Active switch on that screen, and the College rename, have been
+    answering "Field required" since 14 November. Add and Delete work, which
+    is why it was not obvious. types/reference.ts has described these bodies
+    as partial from the first day - "sending only { active: false } switches
+    a row off without blanking its name" - and the route already passes
+    `exclude_unset`; it was only this model that disagreed.
+
+    The create paths now check for themselves what they need, in
+    reference_service._require, and say which field is missing rather than
+    dying on a NOT NULL constraint.
+    """
+
+    code:        Optional[str] = None
+    name:        Optional[str] = None
     badge_bg:    Optional[str] = None
     badge_color: Optional[str] = None
     sort_order:  Optional[int] = None
@@ -70,7 +96,9 @@ class CollegeIn(BaseModel):
 
     @field_validator("code")
     @classmethod
-    def _code(cls, v: str) -> str:
+    def _code(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
         # Spaces are stripped rather than rejected, because the code is typed
         # into a narrow box and a trailing space is invisible. It is NOT
         # upper-cased: "CoEd" is the real code of a real college here, and
@@ -79,7 +107,9 @@ class CollegeIn(BaseModel):
 
     @field_validator("name")
     @classmethod
-    def _name(cls, v: str) -> str:
+    def _name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
         return _clean(v, "Name", MAX_NAME_LENGTH)
 
 
@@ -95,13 +125,17 @@ class CourseOut(BaseModel):
 
 
 class CourseIn(BaseModel):
-    name:       str
+    """FIXED 2026-12-06: optional, so the Active switch works. See CollegeIn."""
+
+    name:       Optional[str] = None
     sort_order: Optional[int] = None
     active:     Optional[bool] = None
 
     @field_validator("name")
     @classmethod
-    def _name(cls, v: str) -> str:
+    def _name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
         return _clean(v, "Course name", MAX_NAME_LENGTH)
 
 
@@ -117,13 +151,18 @@ class YearLevelOut(BaseModel):
 
 
 class YearLevelIn(BaseModel):
-    level:  int
-    label:  str
+    """FIXED 2026-12-06: optional, so the Active switch and the label edit
+    work. See CollegeIn."""
+
+    level:  Optional[int] = None
+    label:  Optional[str] = None
     active: Optional[bool] = None
 
     @field_validator("level")
     @classmethod
-    def _level(cls, v: int) -> int:
+    def _level(cls, v: Optional[int]) -> Optional[int]:
+        if v is None:
+            return v
         # The same 1..6 bound user_profiles_year_level_check carries. A level
         # outside it could be stored here and then refused by the profile
         # table, so it is refused here first, with a sentence rather than a
@@ -135,8 +174,51 @@ class YearLevelIn(BaseModel):
 
     @field_validator("label")
     @classmethod
-    def _label(cls, v: str) -> str:
+    def _label(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
         return _clean(v, "Label", MAX_LABEL_LENGTH)
+
+
+class PositionOut(BaseModel):
+    """NEW 2026-12-06 - Ms. Melanie, page 25 requirement 3.
+
+    `name` is her "Position" column and is what a profile stores;
+    `description` is her "Position Description" column and is what the
+    dropdown shows. They start identical - see models/reference.Position.
+    """
+
+    position_id: int
+    name:        str
+    description: str
+    sort_order:  int
+    active:      bool
+    in_use:      Optional[int] = None
+
+    model_config = {"from_attributes": True}
+
+
+class PositionIn(BaseModel):
+    """Optional throughout, like the three above it after today's fix."""
+
+    name:        Optional[str] = None
+    description: Optional[str] = None
+    sort_order:  Optional[int] = None
+    active:      Optional[bool] = None
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        return _clean(v, "Position", MAX_POSITION_LENGTH)
+
+    @field_validator("description")
+    @classmethod
+    def _description(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        return _clean(v, "Position description", MAX_POSITION_LENGTH)
 
 
 class CollegeLists(CollegeOut):

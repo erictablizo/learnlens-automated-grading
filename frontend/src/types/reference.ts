@@ -59,6 +59,33 @@ export interface YearLevel {
   in_use:        number | null;
 }
 
+/**
+ * One position. NEW 2026-12-06 — Ms. Melanie, page 25 requirement 3.
+ *
+ * NO college_id: a position is not a property of a college, so unlike Course
+ * and YearLevel it is a flat list with endpoints of its own.
+ */
+export interface Position {
+  position_id: number;
+  /** Her "Position" column, and what `user_profiles.position` stores. */
+  name:        string;
+  /** Her "Position Description" column — what the dropdown shows. Seeded
+   *  identical to `name`, and the one of the two that can be edited freely:
+   *  renaming `name` while a profile holds it is refused, because the
+   *  profile stores the text and not an id. */
+  description: string;
+  sort_order:  number;
+  active:      boolean;
+  in_use:      number | null;
+}
+
+export interface PositionInput {
+  name?:        string;
+  description?: string;
+  sort_order?:  number;
+  active?:      boolean;
+}
+
 /** One college with both of its lists — what `/reference/lists` returns. */
 export interface CollegeLists extends College {
   courses:     Course[];

@@ -94,3 +94,46 @@ class YearLevel(Base):
                            onupdate=func.now(), nullable=False)
 
     college = relationship("College", back_populates="year_levels")
+
+
+class Position(Base):
+    """NEW 2026-12-06 - Ms. Melanie, Recommendations page 25 requirement 3.
+
+        "Insert Position Table Option ... Position Values are: Instructor,
+         Professor, Dean"
+
+    A FOURTH LIST OF THE SAME KIND as the three above, and deliberately not
+    a new mechanism beside them: same `active` switch, same `in_use` count,
+    same refusal to delete a row a profile is standing on.
+
+    NOT PER COLLEGE. Course and YearLevel hang off a college because a
+    programme belongs to one; a position does not - an Instructor is an
+    Instructor in every college - so this table has no college_id and its
+    endpoints have no /colleges/{id} prefix.
+
+    TWO COLUMNS, as she drew them: Position and Position Description.
+
+      `name`         is what user_profiles.position STORES. varchar(255) to
+                     match that column exactly, the same reasoning
+                     College.code carries about varchar(20).
+      `description`  is what the dropdown SHOWS.
+
+    They are seeded identical, which is her example. The pair exists for the
+    same reason College has code and name: `name` cannot be changed while a
+    profile holds it - that would orphan the profile, since the column
+    stores text and not a foreign key - whereas `description` can be edited
+    freely at any time. One column would mean Edit either did nothing or
+    broke saved profiles.
+    """
+
+    __tablename__ = "positions"
+    __table_args__ = ({"schema": "public"},)
+
+    position_id = Column(Integer, primary_key=True, autoincrement=True)
+    name        = Column(String(255), unique=True, nullable=False)
+    description = Column(String(255), nullable=False)
+    sort_order  = Column(Integer, nullable=False, server_default="0")
+    active      = Column(Boolean, nullable=False, server_default="true")
+    created_at  = Column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
+    updated_at  = Column(TIMESTAMP(timezone=True), server_default=func.now(),
+                         onupdate=func.now(), nullable=False)

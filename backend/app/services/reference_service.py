@@ -30,7 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.profile import UserProfile
-from app.models.reference import College, Course, YearLevel
+from app.models.reference import College, Course, Position, YearLevel
 
 
 # ── reads ──────────────────────────────────────────────────────────────────
@@ -98,6 +98,43 @@ async def year_level_in_use(db: AsyncSession, college_code: str, level: int) -> 
     return (await db.execute(
         select(func.count()).select_from(UserProfile)
         .where(UserProfile.college == college_code, UserProfile.year_level == level)
+    )).scalar_one()
+
+
+# ── positions ──────────────────────────────────────────────────────────────
+# NEW 2026-12-06 - Ms. Melanie, page 25 requirement 3. A fourth list, with no
+# college to hang off: an Instructor is an Instructor everywhere.
+
+async def list_positions(db: AsyncSession,
+                         include_inactive: bool = False) -> Sequence[Position]:
+    stmt = select(Position).order_by(Position.sort_order, Position.name)
+    if not include_inactive:
+        stmt = stmt.where(Position.active.is_(True))
+    return (await db.execute(stmt)).scalars().all()
+
+
+async def get_position(db: AsyncSession, position_id: int) -> Position:
+    row = (await db.execute(
+        select(Position).where(Position.position_id == position_id)
+    )).scalars().first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Position not found")
+    return row
+
+
+async def position_by_name(db: AsyncSession, name: str) -> Optional[Position]:
+    return (await db.execute(
+        select(Position).where(Position.name == name)
+    )).scalars().first()
+
+
+async def position_in_use(db: AsyncSession, name: str) -> int:
+    """Counted on the TEXT, like the three above: user_profiles.position is a
+    varchar, not a foreign key, which is why renaming a position that is in
+    use is refused rather than cascaded."""
+    return (await db.execute(
+        select(func.count()).select_from(UserProfile)
+        .where(UserProfile.position == name)
     )).scalar_one()
 
 
@@ -179,7 +216,25 @@ def _apply(row, data: dict) -> None:
         setattr(row, k, v)
 
 
+def _require(data: dict, *fields) -> None:
+    """NEW 2026-12-06. The `...In` schemas became fully optional today, so
+    that the admin screen's Active switch and its renames stop answering 422
+    - see the note on CollegeIn. That moves one job here: a CREATE still
+    needs its fields, and must say which one is missing rather than reaching
+    the database and dying on a NOT NULL constraint as a 500.
+
+    Only on the create paths. An update that mentions one field is exactly
+    what `exclude_unset` exists for."""
+    missing = [label for key, label in fields
+               if data.get(key) in (None, "")]
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{' and '.join(missing)} {'is' if len(missing) == 1 else 'are'} required.")
+
+
 async def create_college(db: AsyncSession, data: dict) -> College:
+    _require(data, ("code", "Code"), ("name", "Name"))
     if await college_by_code(db, data["code"]):
         raise HTTPException(status_code=409,
                             detail=f"A college with the code {data['code']} already exists.")
@@ -246,6 +301,7 @@ async def get_course(db: AsyncSession, course_id: int) -> Course:
 
 
 async def create_course(db: AsyncSession, college_id: int, data: dict) -> Course:
+    _require(data, ("name", "Course name"))
     await get_college(db, college_id)
     row = Course(college_id=college_id, **data)
     db.add(row)
@@ -306,6 +362,7 @@ async def get_year_level(db: AsyncSession, year_level_id: int) -> YearLevel:
 
 
 async def create_year_level(db: AsyncSession, college_id: int, data: dict) -> YearLevel:
+    _require(data, ("level", "Year level"), ("label", "Label"))
     await get_college(db, college_id)
     row = YearLevel(college_id=college_id, **data)
     db.add(row)
@@ -350,5 +407,70 @@ async def delete_year_level(db: AsyncSession, year_level_id: int) -> None:
             status_code=409,
             detail=(f"Year level {row.level} is saved in {used} profile(s) and cannot "
                     f"be deleted. Switch it off instead."))
+    await db.delete(row)
+    await db.commit()
+
+
+# ── writes: positions ──────────────────────────────────────────────────────
+# NEW 2026-12-06. The same three rules the lists above follow: create refuses
+# a duplicate, rename is refused while a profile holds the value, delete is
+# refused while a profile holds the value and switching off is offered instead.
+
+async def create_position(db: AsyncSession, data: dict) -> Position:
+    _require(data, ("name", "Position"))
+    # Her example has the two columns identical, so a description left out is
+    # the name. This is the only place that default lives.
+    data.setdefault("description", data["name"])
+    if await position_by_name(db, data["name"]):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{data['name']} is already on the list of positions.")
+    row = Position(**data)
+    db.add(row)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=f"{data['name']} is already on the list of positions.")
+    await db.refresh(row)
+    return row
+
+
+async def update_position(db: AsyncSession, position_id: int, data: dict) -> Position:
+    row = await get_position(db, position_id)
+    new_name = data.get("name", row.name)
+    # THE SAME TRAP College.code HAS. user_profiles.position stores the text,
+    # so renaming a position that profiles hold would leave them pointing at
+    # a position that no longer exists. The DESCRIPTION is the field to edit -
+    # it is what the dropdown shows and nothing stores it.
+    if new_name != row.name:
+        used = await position_in_use(db, row.name)
+        if used:
+            raise HTTPException(
+                status_code=409,
+                detail=(f"{row.name} is saved in {used} profile(s), so it cannot be "
+                        f"renamed. Edit the description instead, or switch the "
+                        f"position off to hide it from the dropdown."))
+    _apply(row, data)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="That position already exists.")
+    await db.refresh(row)
+    return row
+
+
+async def delete_position(db: AsyncSession, position_id: int) -> None:
+    row = await get_position(db, position_id)
+    used = await position_in_use(db, row.name)
+    if used:
+        raise HTTPException(
+            status_code=409,
+            detail=(f"{row.name} is saved in {used} profile(s) and cannot be deleted. "
+                    f"Switch it off instead - it will disappear from the dropdown "
+                    f"and those profiles will keep working."))
     await db.delete(row)
     await db.commit()

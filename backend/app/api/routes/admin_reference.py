@@ -43,7 +43,8 @@ from app.models.models import User
 # ONE definition of "administrator", imported rather than copied. See above.
 from app.api.routes.admin import _admin
 from app.schemas.reference import (
-    CollegeIn, CollegeOut, CourseIn, CourseOut, YearLevelIn, YearLevelOut,
+    CollegeIn, CollegeOut, CourseIn, CourseOut, PositionIn, PositionOut,
+    YearLevelIn, YearLevelOut,
 )
 from app.services import reference_service as ref
 
@@ -204,4 +205,53 @@ async def remove_year_level(
     db: AsyncSession = Depends(get_db),
 ):
     await ref.delete_year_level(db, year_level_id)
+    return Response(status_code=204)
+
+
+# ── positions ──────────────────────────────────────────────────────────────
+# NEW 2026-12-06 - Ms. Melanie, page 25 requirement 3. NO /colleges/{id}
+# prefix: a position is not a property of a college.
+
+@router.get("/positions", response_model=List[PositionOut])
+async def positions(
+    _: User = Depends(_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Every position, ACTIVE OR NOT, each with how many profiles hold it."""
+    out = []
+    for p in await ref.list_positions(db, include_inactive=True):
+        row = PositionOut.model_validate(p).model_dump()
+        row["in_use"] = await ref.position_in_use(db, p.name)
+        out.append(row)
+    return out
+
+
+@router.post("/positions", response_model=PositionOut, status_code=201)
+async def add_position(
+    data: PositionIn,
+    _: User = Depends(_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await ref.create_position(db, data.model_dump(exclude_unset=True, exclude_none=True))
+
+
+@router.put("/positions/{position_id}", response_model=PositionOut)
+async def edit_position(
+    position_id: int,
+    data: PositionIn,
+    _: User = Depends(_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    return await ref.update_position(db, position_id,
+                                     data.model_dump(exclude_unset=True, exclude_none=True))
+
+
+@router.delete("/positions/{position_id}", status_code=204)
+async def remove_position(
+    position_id: int,
+    _: User = Depends(_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """409 when any profile holds it, with the count in the message."""
+    await ref.delete_position(db, position_id)
     return Response(status_code=204)
