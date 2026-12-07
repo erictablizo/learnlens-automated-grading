@@ -288,7 +288,8 @@ export default function ProfileSetupPage() {
               the sidebar &mdash; LearnLens keeps the capitals you type.</li>
           <li>Choose your college first; your course and year level appear once
               you have.</li>
-          <li>Type your position, then press <strong>Continue &rarr;</strong>.
+          {/* CHANGED 2026-12-06 - it is chosen from a list now, not typed. */}
+          <li>Choose your position, then press <strong>Continue &rarr;</strong>.
               You can change any of this later from <strong>Edit</strong> in the
               sidebar.</li>
         </ol>
@@ -492,17 +493,30 @@ export default function ProfileSetupPage() {
           </div>
         )}
 
-        {/* ── Position ── */}
+        {/* ── Position ──
+            CHANGED 2026-12-06 — Ms. Melanie, Recommendations page 25
+            requirement 2: "Under these fields, it should be as drop-down
+            list. Values will be maintained in the admin Page."
+
+            Disabled while the lists are still arriving, and saying so. The
+            hook's own note asks for exactly that: "An empty <select> that
+            looks ready is worse than one that says it is still loading." */}
         <div className="field">
-          <input
-            type="text"
-            placeholder="Position / Title (e.g. Instructor II, Professor)"
+          <select
             value={position}
             onChange={e => setPosition(e.target.value)}
             aria-label="Position or title"
             aria-required="true"
-            disabled={saving}
-          />
+            style={selectStyle(!!position)}
+            disabled={saving || lists.loading}
+          >
+            <option value="" disabled>
+              {lists.loading ? "Loading positions…" : "Select your position"}
+            </option>
+            {lists.positionOptionsFor(position).map(o => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
         </div>
 
         {/* Preview of sidebar display name */}

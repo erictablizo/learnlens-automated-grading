@@ -105,9 +105,25 @@ report = async () => {
 };
 
 let arm = 0;
-const render = async (fixture) => {
+const render = async (fixture, refFixture) => {
   arm += 1;
-  await page.evaluate(f => window.__RENDER__(f), fixture);
+  /* CHANGED 2026-12-07: __RENDER__ takes the reference-list fixture too,
+     now that the harness runs the REAL useReferenceLists hook rather than
+     a shim of it. Passing the college through keeps this bench's screen
+     looking as it did. */
+  await page.evaluate(([f, r]) => window.__RENDER__(f, r), [fixture, refFixture ?? {
+    colleges: [{ college_id: 1, code: "CAST",
+                 name: "College of Arts, Sciences and Technology (CAST)",
+                 badge_bg: "#eef1f4", badge_color: "#334155", sort_order: 1,
+                 active: true, in_use: null,
+                 courses: [{ course_id: 1, college_id: 1,
+                             name: "Bachelor of Science in Computer Science",
+                             sort_order: 1, active: true, in_use: null }],
+                 year_levels: [{ year_level_id: 1, college_id: 1, level: 3,
+                                 label: "3rd Year", active: true, in_use: null }] }],
+    positions: [{ position_id: 1, name: "Professor", description: "Professor",
+                  sort_order: 1, active: true, in_use: null }],
+  }]);
   try {
     await page.waitForSelector(`[data-arm="${arm}"]`,
                                { state: "attached", timeout: 3000 });

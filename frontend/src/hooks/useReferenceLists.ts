@@ -33,7 +33,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getToken } from "@/lib/auth";
 import { referenceService } from "@/services/referenceService";
-import type { CollegeLists } from "@/types/reference";
+import type { CollegeLists, Position } from "@/types/reference";
 
 export interface ReferenceLists {
   loading: boolean;
@@ -43,6 +43,28 @@ export interface ReferenceLists {
   error: string | null;
   /** Same shape COLLEGE_OPTIONS had: { value, label }, in sort_order. */
   collegeOptions: { value: string; label: string }[];
+  /**
+   * NEW 2026-12-06 — Ms. Melanie, page 25 requirement 2: the Position box
+   * becomes a dropdown over the list an administrator maintains.
+   *
+   * `value` is the position's NAME, because that is what
+   * user_profiles.position stores; `label` is its description, because that
+   * is what she asked to be shown. They are seeded identical.
+   */
+  positionOptions: { value: string; label: string }[];
+  /**
+   * The options a Position dropdown should offer GIVEN WHAT IS ALREADY
+   * SAVED, and this is the one that matters.
+   *
+   * A saved position that is not on the list - switched off since, or never
+   * seeded - is ADDED to the options. Without that, opening Edit Profile and
+   * pressing Save would quietly replace the teacher's own title with
+   * whichever entry the browser happened to select first. The same rule
+   * `yearLabel` follows for a year level that was later retired: a stored
+   * value keeps working even when it is no longer offered.
+   */
+  positionOptionsFor: (current: string | null | undefined)
+    => { value: string; label: string }[];
   /**
    * `null | undefined` is accepted because the screens hold the college as
    * `College | ""` and call these as `coursesFor(college || null)`. Matching
@@ -70,17 +92,33 @@ export interface ReferenceLists {
 }
 
 export function useReferenceLists(): ReferenceLists {
-  const [data,    setData]    = useState<CollegeLists[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState<string | null>(null);
+  const [data,      setData]      = useState<CollegeLists[]>([]);
+  const [positions, setPositions] = useState<Position[]>([]);
+  const [loading,   setLoading]   = useState(true);
+  const [error,     setError]     = useState<string | null>(null);
 
   const load = useCallback(() => {
     const token = getToken();
     if (!token) { setLoading(false); return; }
     setLoading(true);
     setError(null);
-    referenceService.lists(token)
-      .then(setData)
+    /* BOTH AT ONCE. Positions are a second endpoint - they belong to no
+       college, so they cannot sit inside /reference/lists - and fetching
+       them in sequence would put a round trip between the screen appearing
+       and the Position dropdown filling.
+
+       THE POSITIONS CALL SWALLOWS ITS OWN FAILURE, deliberately. A backend
+       that has not been rebuilt yet answers 404 for /reference/positions,
+       and inside a bare Promise.all that one rejection would take the
+       COLLEGE dropdown down with it - on every teacher's Edit Profile
+       screen, for the length of a deploy. An empty position list degrades
+       to "only what you already have saved"; a blank college list does not
+       degrade to anything. */
+    Promise.all([
+      referenceService.lists(token),
+      referenceService.positions(token).catch(() => [] as Position[]),
+    ])
+      .then(([colleges, pos]) => { setData(colleges); setPositions(pos); })
       .catch((e: unknown) =>
         setError(e instanceof Error ? e.message : "Could not load the lists."))
       .finally(() => setLoading(false));
@@ -102,6 +140,15 @@ export function useReferenceLists(): ReferenceLists {
     loading,
     error,
     collegeOptions: data.map(c => ({ value: c.code, label: c.name })),
+    positionOptions: positions.map(p => ({ value: p.name, label: p.description })),
+    positionOptionsFor: (current) => {
+      const opts = positions.map(p => ({ value: p.name, label: p.description }));
+      const saved = (current ?? "").trim();
+      if (!saved || opts.some(o => o.value === saved)) return opts;
+      /* Marked, so the teacher can see that this one is hers rather than
+         the school's. Sorted to the end for the same reason. */
+      return [...opts, { value: saved, label: `${saved} (your current position)` }];
+    },
     coursesFor: (code) => (code ? byCode.get(code)?.courses ?? [] : []).map(x => x.name),
     yearLevelsFor: (code) => (code ? byCode.get(code)?.year_levels ?? [] : []).map(y => y.level),
     yearLabel: (code, level) =>
@@ -116,5 +163,5 @@ export function useReferenceLists(): ReferenceLists {
       return c ? { bg: c.badge_bg, color: c.badge_color } : null;
     },
     reload: load,
-  }), [data, byCode, loading, error, load]);
+  }), [data, positions, byCode, loading, error, load]);
 }

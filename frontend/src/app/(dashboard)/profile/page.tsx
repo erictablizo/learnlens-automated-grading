@@ -345,12 +345,28 @@ export default function EditProfilePage() {
               <label className="form-label" htmlFor="position" style={labelGap}>
                 Position <span aria-hidden="true" style={{ color: "var(--error)" }}>*</span>
               </label>
-              <input id="position" className="form-input" value={position} disabled={saving}
-                placeholder="e.g. Instructor II"
-                aria-required="true"
-                onChange={e => { setPosition(e.target.value); setError(null); setSaved(false); }} />
+              {/* CHANGED 2026-12-06 — Ms. Melanie, page 25 requirement 2.
+                  A dropdown over the list the administrator maintains.
+
+                  positionOptionsFor(position), NOT positionOptions: a title
+                  that has since been switched off is still YOURS, and a
+                  select that did not offer it would replace it with
+                  whatever sat at the top of the list the moment you pressed
+                  Save. */}
+              <select id="position" className="form-input" value={position}
+                disabled={saving || lists.loading}
+                onChange={e => { setPosition(e.target.value); setError(null); setSaved(false); }}
+                aria-required="true">
+                <option value="">
+                  {lists.loading ? "Loading positions…" : "Select your position…"}
+                </option>
+                {lists.positionOptionsFor(position).map(o => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
               <p style={{ fontSize: "0.74rem", color: "var(--text-muted)", marginTop: "-0.7rem", marginBottom: "1rem" }}>
-                Shown in the sidebar under your name, above your course.
+                Shown in the sidebar under your name, above your course. The
+                choices are maintained by your administrator.
               </p>
 
               {error && (
